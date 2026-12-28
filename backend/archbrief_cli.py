@@ -27,8 +27,18 @@ import anthropic
 
 # ── Konfigurace ───────────────────────────────────────────────────────────────
 
-MODEL = "claude-sonnet-4-6"       # Pro silnější reasoning: claude-opus-4-7
+MODEL = os.getenv("ARCHBRIEF_MODEL", "claude-sonnet-4-6")
 OUTPUT_FILE = "output_model.json"
+
+
+class AgentServiceError(RuntimeError):
+    """Srozumitelná chyba při dočasné nedostupnosti služby Anthropic."""
+
+
+AGENT_SERVICE_ERROR_MESSAGE = (
+    "AI asistent je momentálně nedostupný. Vaše data zůstala beze změny. "
+    "Zkuste to prosím za chvíli znovu."
+)
 
 
 # ── Schéma prázdného modelu záměru ───────────────────────────────────────────
@@ -348,12 +358,15 @@ def call_agent(
         + f"```json\n{json.dumps(current_model, ensure_ascii=False, indent=2)}\n```\n"
     )
 
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=2048,
-        system=system_prompt,
-        messages=conversation,
-    )
+    try:
+        response = client.messages.create(
+            model=MODEL,
+            max_tokens=2048,
+            system=system_prompt,
+            messages=conversation,
+        )
+    except (anthropic.APIError, TimeoutError) as exc:
+        raise AgentServiceError(AGENT_SERVICE_ERROR_MESSAGE) from exc
 
     raw = response.content[0].text.strip()
 

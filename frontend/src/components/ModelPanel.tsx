@@ -8,6 +8,7 @@ interface Props {
   model: IntentModel
   generatedImageUrl: string | null
   imagePrompt: string | null
+  imageError: string | null
   isGenerating: boolean
   onGenerate: (referenceUrl?: string) => void
   floorplanSvg: string | null
@@ -65,7 +66,7 @@ function JsonNode({ value, depth = 0 }: { value: unknown; depth?: number }) {
 
 // ── ModelPanel ────────────────────────────────────────────────────────────────
 
-export default function ModelPanel({ model, generatedImageUrl, imagePrompt, isGenerating, onGenerate, floorplanSvg }: Props) {
+export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imageError, isGenerating, onGenerate, floorplanSvg }: Props) {
   const [referenceFile, setReferenceFile] = useState<File | null>(null)
   const [referencePreview, setReferencePreview] = useState<string | null>(null)
   const [isUploading, setIsUploading] = useState(false)
@@ -126,6 +127,19 @@ export default function ModelPanel({ model, generatedImageUrl, imagePrompt, isGe
                 {imagePrompt}
               </p>
             )}
+          </div>
+        )}
+
+        {imageError && (
+          <div
+            className="rounded-xl p-3"
+            role="alert"
+            style={{ border: '1px solid #6B3028', background: '#211412', color: '#F0A69A' }}
+          >
+            <p className="text-[13px] leading-relaxed">{imageError}</p>
+            <p className="mt-1 text-[11px]" style={{ color: '#B8786D' }}>
+              Model záměru zůstává zachovaný. Můžete to zkusit znovu.
+            </p>
           </div>
         )}
 
