@@ -20,7 +20,10 @@ from archbrief_cli import EMPTY_MODEL, apply_patch, call_agent  # noqa: E402
 from supabase_client import get_supabase
 from image_generator import build_image_prompt, generate_image, image_seed
 
-_client = anthropic.Anthropic()
+_client = anthropic.Anthropic(
+    timeout=anthropic.Timeout(90.0, connect=10.0),
+    max_retries=0,
+)
 _INIT_TRIGGER = "Zahájení rozhovoru. Představ se a polož první otázku."
 
 

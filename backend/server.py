@@ -126,6 +126,7 @@ def generate_image_endpoint():
     except KeyError as exc:
         return jsonify({"error": str(exc)}), 404
     except Exception:
+        app.logger.exception("generate-image failed")
         return jsonify({
             "error": "Vizualizaci se nepodařilo vygenerovat. Zkuste to prosím za chvíli znovu."
         }), 502
