@@ -99,14 +99,15 @@ def process_message(session_id: str, user_message: str) -> dict:
     conversation: list = row["conversation"]
 
     # 2. Přidat zprávu uživatele a zavolat agenta
-    conversation.append({"role": "user", "content": user_message})
-    response = call_agent(_client, conversation, model)
+    request_conversation = conversation + [{"role": "user", "content": user_message}]
+    response = call_agent(_client, request_conversation, model)
 
     # 3. Aplikovat patch
     patch = response.get("intent_model_update", {})
     if patch:
         model = apply_patch(model, patch)
 
+    conversation = request_conversation
     conversation.append({
         "role": "assistant",
         "content": json.dumps(response, ensure_ascii=False),

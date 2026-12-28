@@ -19,6 +19,7 @@ from flask_cors import CORS
 
 from flask import Response
 from agent import create_session, process_message, get_user_projects, get_session, rename_project, generate_and_save_image
+from archbrief_cli import AgentServiceError
 from floorplan import generate_floorplan_svg
 from pdf_generator import generate_pdf
 from supabase_client import get_supabase
@@ -56,6 +57,8 @@ def new_session():
         project_name = data.get("project_name", "Nový projekt")
         result = create_session(str(user.id), project_name)
         return jsonify(result)
+    except AgentServiceError as exc:
+        return jsonify({"error": str(exc)}), 503
     except Exception as exc:
         return jsonify({"error": str(exc)}), 500
 
@@ -75,6 +78,8 @@ def chat():
         return jsonify(result)
     except KeyError as exc:
         return jsonify({"error": str(exc)}), 404
+    except AgentServiceError as exc:
+        return jsonify({"error": str(exc)}), 503
     except Exception as exc:
         return jsonify({"error": str(exc)}), 500
 
@@ -120,8 +125,10 @@ def generate_image_endpoint():
         return jsonify(result)
     except KeyError as exc:
         return jsonify({"error": str(exc)}), 404
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+    except Exception:
+        return jsonify({
+            "error": "Vizualizaci se nepodařilo vygenerovat. Zkuste to prosím za chvíli znovu."
+        }), 502
 
 
 @app.route("/api/floorplan-svg", methods=["POST"])

@@ -36,6 +36,7 @@ export default function App() {
   // Image state
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null)
   const [imagePrompt, setImagePrompt] = useState<string | null>(null)
+  const [imageError, setImageError] = useState<string | null>(null)
   const [isGenerating, setIsGenerating] = useState(false)
 
   // Floorplan state
@@ -83,6 +84,7 @@ export default function App() {
     setProjectName('Nový projekt')
     setGeneratedImageUrl(null)
     setImagePrompt(null)
+    setImageError(null)
     setFloorplanSvg(null)
     setProjectId(null)
     localStorage.removeItem(LS_SESSION)
@@ -167,6 +169,7 @@ export default function App() {
   async function generateImage(referenceUrl?: string) {
     if (!sessionId || isGenerating) return
     setIsGenerating(true)
+    setImageError(null)
     try {
       const headers = await authHeaders()
       const res = await fetch(`${API}/api/generate-image`, {
@@ -179,7 +182,9 @@ export default function App() {
       setGeneratedImageUrl(data.image_url ?? null)
       setImagePrompt(data.prompt_used ?? null)
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Chyba při generování obrázku')
+      setImageError(err instanceof Error
+        ? err.message
+        : 'Vizualizaci se nepodařilo vygenerovat. Zkuste to prosím za chvíli znovu.')
     } finally {
       setIsGenerating(false)
     }
@@ -321,6 +326,7 @@ export default function App() {
             model={intentModel}
             generatedImageUrl={generatedImageUrl}
             imagePrompt={imagePrompt}
+            imageError={imageError}
             isGenerating={isGenerating}
             onGenerate={generateImage}
             floorplanSvg={floorplanSvg}
