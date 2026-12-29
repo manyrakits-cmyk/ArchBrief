@@ -86,8 +86,8 @@ body {
 .table-accent { background: var(--color-accent); color: var(--color-on-accent); }
 .table-row { background: var(--color-surface-raised); }
 .table-row:nth-child(even) { background: var(--color-surface); }
-.header-action { color: var(--color-text-muted); border-color: var(--color-border); }
-.header-action:hover { color: var(--color-accent); border-color: var(--color-accent); }
+.header-action { color: var(--color-accent-text); border-color: var(--color-border); }
+.header-action:hover { color: var(--color-accent-text); border-color: var(--color-accent); }
 .subtle-action:hover { color: var(--color-text-secondary); }
 
 .theme-toggle {

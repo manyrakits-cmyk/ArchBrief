@@ -199,6 +199,31 @@ describe('ChatPanel composer', () => {
     view.unmount()
   })
 
+  it('keeps focus away from the editor after a rejected request when the user moves to a non-focusable area', async () => {
+    const request = deferred()
+    const focus = vi.spyOn(HTMLTextAreaElement.prototype, 'focus')
+    const view = render(<AsyncHarness plans={[request.promise]} />)
+    const input = screen.getByPlaceholderText('Napište zprávu…') as HTMLTextAreaElement
+    focus.mockClear()
+    const area = document.createElement('div')
+    area.textContent = 'nefocusovatelná plocha'
+    document.body.append(area)
+
+    fireEvent.change(input, { target: { value: 'chyba po přesunu na plochu' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(input).toBeDisabled())
+    fireEvent.pointerDown(area)
+    fireEvent.click(area)
+
+    request.reject(new Error('odmítnutí po přesunu na plochu'))
+    await waitFor(() => expect(screen.getByText('⚠️ Chyba: odmítnutí po přesunu na plochu')).toBeInTheDocument())
+    await waitFor(() => expect(input).toBeEnabled())
+    expect(focus).not.toHaveBeenCalled()
+    focus.mockRestore()
+    area.remove()
+    view.unmount()
+  })
+
   it('uses preventScroll for desktop autofocus', () => {
     const focus = vi.spyOn(HTMLTextAreaElement.prototype, 'focus')
     renderChat()
