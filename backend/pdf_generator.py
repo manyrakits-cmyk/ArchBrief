@@ -75,15 +75,15 @@ def _styles() -> dict:
     return {
         "title": ParagraphStyle(
             "title", fontSize=28, textColor=COLOR_GREEN,
-            spaceAfter=6, fontName=FONT_BOLD,
+            spaceAfter=6, leading=35, fontName=FONT_BOLD,
         ),
         "subtitle": ParagraphStyle(
             "subtitle", fontSize=14, textColor=COLOR_GRAY,
-            spaceAfter=4, fontName=FONT,
+            spaceAfter=4, leading=18, fontName=FONT,
         ),
         "h2": ParagraphStyle(
             "h2", fontSize=14, textColor=COLOR_GREEN,
-            spaceBefore=10, spaceAfter=4, fontName=FONT_BOLD,
+            spaceBefore=10, spaceAfter=4, leading=18, fontName=FONT_BOLD,
         ),
         "body": ParagraphStyle(
             "body", fontSize=10, textColor=colors.black,
@@ -262,6 +262,10 @@ def _section_summary(story: list, intent_model: dict, s: dict) -> None:
         ("Typ projektu", _safe_str(project.get("type"))),
         ("Lokalita", _safe_str(site.get("location"))),
     ]
+    if m.get("goals"):
+        rows.append(("Cíle", _safe_str(m.get("goals"))))
+    if intent.get("secondary_goals"):
+        rows.append(("Vedlejší cíle", _safe_str(intent.get("secondary_goals"))))
     if plot.get("width") or plot.get("depth"):
         rows.append(("Parcela", f"{plot.get('width', '?')} × {plot.get('depth', '?')} m"))
     if users:
@@ -305,18 +309,15 @@ def _section_image(story: list, generated_image_url: str | None,
         img.drawWidth = CONTENT_W
         img.drawHeight = CONTENT_W / ratio
         story.append(img)
-        if image_prompt:
-            story.append(Spacer(1, 2 * mm))
-            story.append(Paragraph(image_prompt, s["small"]))
     else:
         story.append(Paragraph("Vizualizaci se nepodařilo načíst.", s["small"]))
 
 
 def _section_floorplan(story: list, floorplan_svg: str | None, s: dict) -> None:
-    story.append(Paragraph("Schematický půdorys", s["h2"]))
     if not floorplan_svg:
-        story.append(Paragraph("Půdorys nebyl vygenerován.", s["small"]))
         return
+
+    story.append(Paragraph("Schematický půdorys", s["h2"]))
 
     drawing = _svg_to_drawing(floorplan_svg)
     if drawing is None:
@@ -357,10 +358,14 @@ def _section_floorplan(story: list, floorplan_svg: str | None, s: dict) -> None:
 def _section_program(story: list, intent_model: dict, s: dict) -> None:
     from floorplan import ZONE_MAP, _normalize_key, _infer_zone
 
-    story.append(Paragraph("Prostorový program", s["h2"]))
     program = (intent_model or {}).get("program") or {}
     spaces = program.get("spaces") or []
     relationships = program.get("relationships") or []
+
+    if not spaces and not relationships:
+        return
+
+    story.append(Paragraph("Prostorový program", s["h2"]))
 
     if spaces:
         header = [["Místnost", "Zóna", "Plocha (m²)"]]
@@ -380,9 +385,6 @@ def _section_program(story: list, intent_model: dict, s: dict) -> None:
         tbl = Table(header + rows, colWidths=[CONTENT_W * 0.5, CONTENT_W * 0.3, CONTENT_W * 0.2])
         tbl.setStyle(_table_style(has_header=True))
         story.append(tbl)
-    else:
-        story.append(Paragraph("Program nebyl specifikován.", s["small"]))
-
     if relationships:
         story.append(Spacer(1, 4 * mm))
         story.append(Paragraph("Prostorové vztahy", s["label"]))
@@ -408,15 +410,55 @@ def _section_program(story: list, intent_model: dict, s: dict) -> None:
             story.append(tbl)
 
 
+def _missing_areas(intent_model: dict, floorplan_svg: str | None) -> list[str]:
+    m = intent_model or {}
+    site = m.get("site") or {}
+    plot = site.get("plot") or {}
+    building = m.get("building") or {}
+    style = m.get("style") or {}
+    missing = []
+    if not (m.get("program") or {}).get("spaces"):
+        missing.append("prostorový program")
+    if not ((m.get("budget") or {}).get("target") or (m.get("budget") or {}).get("max")):
+        missing.append("rozpočet")
+    if not (style.get("keywords") or style.get("materials") or style.get("atmosphere")):
+        missing.append("styl a materiály")
+    if not m.get("users"):
+        missing.append("uživatelé")
+    if not (plot.get("width") or plot.get("depth")):
+        missing.append("parcela")
+    if not building.get("floors"):
+        missing.append("podlažnost")
+    return missing
+
+
+def _section_unknown(story: list, intent_model: dict, floorplan_svg: str | None, s: dict) -> None:
+    missing = _missing_areas(intent_model, floorplan_svg)
+    if not missing:
+        return
+    story.append(Paragraph("Zatím nezjištěno", s["h2"]))
+    for area in missing:
+        story.append(Paragraph(f"• {area}", s["body"]))
+
+
+def _clean_for_pdf(value):
+    if isinstance(value, dict):
+        return {key: cleaned for key, raw in value.items()
+                if (cleaned := _clean_for_pdf(raw)) not in (None, "", [], {})}
+    if isinstance(value, list):
+        return [cleaned for raw in value if (cleaned := _clean_for_pdf(raw)) not in (None, "", [], {})]
+    return value
+
+
 def _section_json(story: list, intent_model: dict, s: dict) -> None:
     story.append(PageBreak())
-    story.append(Paragraph("Model záměru", s["h2"]))
+    story.append(Paragraph("Příloha: datový model", s["h2"]))
     story.append(Paragraph(
         "Kompletní datový model pro předání architektovi.", s["small"]
     ))
     story.append(Spacer(1, 2 * mm))
 
-    json_str = json.dumps(intent_model, ensure_ascii=False, indent=2)
+    json_str = json.dumps(_clean_for_pdf(intent_model), ensure_ascii=False, indent=2)
     for line in json_str.splitlines():
         # Escapovat HTML znaky v JSON
         escaped = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -454,6 +496,7 @@ def generate_pdf(session_data: dict, user_email: str) -> bytes:
     story.append(Spacer(1, 4 * mm))
 
     _section_program(story, intent_model, s)
+    _section_unknown(story, intent_model, floorplan_svg, s)
 
     _section_json(story, intent_model, s)
 

@@ -55,6 +55,41 @@ def test_legacy_model_without_building_field():
     assert "natural stone" in prompt and "storey" not in prompt
 
 
+def test_building_type_is_detected_from_project_name_and_intent():
+    apartment = build_image_prompt({
+        "project": {"name": "Byt 2+kk", "type": "novostavba"},
+        "building": {"floors": 3, "roof_type": "gable"},
+    })
+    assert apartment.startswith("Photorealistic interior of an apartment, living room,")
+    assert "storey" not in apartment and "roof" not in apartment
+
+    renovated_apartment = build_image_prompt({
+        "project": {"type": "rekonstrukce"},
+        "intent": {"primary_goal": "rekonstrukce bytu 2+kk"},
+    })
+    assert renovated_apartment.startswith("Photorealistic interior of a renovated apartment,")
+
+    renovated_cottage = build_image_prompt({
+        "project": {"name": "Chata Beskydy", "type": "rekonstrukce"},
+    })
+    assert "exterior of a renovated cottage" in renovated_cottage
+
+    assert "exterior of a family house" in build_image_prompt({
+        "project": {"name": "Rodinný dům", "type": "novostavba"},
+    })
+
+
+def test_region_and_mountain_names_are_translated():
+    for location, expected in (
+        ("Kalábrie", "Calabria"), ("Toskánsko", "Tuscany"),
+        ("Sicílie", "Sicily"), ("Apulie", "Apulia"),
+        ("Orlické hory", "Orlicke Mountains"), ("Krkonoše", "Krkonose Mountains"),
+        ("Šumava", "Bohemian Forest"), ("Morava", "Moravia"),
+        ("Jižní Morava", "South Moravia"),
+    ):
+        assert f"in {expected}" in build_image_prompt({"site": {"location": location}})
+
+
 def test_roof_and_floors_variants():
     assert "two-storey" in build_image_prompt({"building": {"floors": "2"}})
     assert "gable roof" in build_image_prompt({"building": {"roof_type": "sedlová"}})
