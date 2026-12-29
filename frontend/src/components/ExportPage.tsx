@@ -18,10 +18,10 @@ interface Props {
 function SectionLabel({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-1.5 mb-3">
-      <div className="w-1.5 h-1.5 rounded-full bg-[#1D9E75] shrink-0" />
+      <div className="w-1.5 h-1.5 rounded-full accent-surface shrink-0" />
       <span
-        className="font-semibold tracking-[0.1em] uppercase"
-        style={{ fontSize: 10, color: '#1D9E75' }}
+        className="accent-text font-semibold tracking-[0.1em] uppercase"
+        style={{ fontSize: 10 }}
       >
         {label}
       </span>
@@ -130,8 +130,6 @@ export default function ExportPage({
   }
 
   const sectionStyle: React.CSSProperties = {
-    background: '#111',
-    border: '1px solid #1E1E1E',
     borderRadius: 12,
     padding: 24,
     marginBottom: 12,
@@ -139,23 +137,19 @@ export default function ExportPage({
 
   const bodyTextStyle: React.CSSProperties = {
     fontSize: 13,
-    color: '#888',
     lineHeight: 1.65,
   }
 
   return (
-    <div className="h-screen flex flex-col bg-[#0A0A0A]">
+    <div className="app-shell h-screen flex flex-col">
       {/* Header */}
       <header
-        className="bg-[#0A0A0A] px-5 flex items-center gap-3 shrink-0"
-        style={{ height: 52, borderBottom: '1px solid #1E1E1E' }}
+        className="app-shell px-5 flex items-center gap-3 shrink-0 border-b border-subtle"
+        style={{ height: 52 }}
       >
         <button
           onClick={onBack}
-          className="flex items-center gap-1 text-sm transition-colors duration-150"
-          style={{ color: '#666' }}
-          onMouseEnter={e => (e.currentTarget.style.color = '#888')}
-          onMouseLeave={e => (e.currentTarget.style.color = '#666')}
+          className="subtle-action flex items-center gap-1 text-sm transition-colors duration-150"
         >
           <ChevronLeft size={16} />
           Zpět do projektu
@@ -165,8 +159,7 @@ export default function ExportPage({
         <button
           onClick={() => void handleDownload()}
           disabled={isDownloading}
-          className="flex items-center gap-2 px-4 py-2 bg-[#1D9E75] text-white
-            rounded-lg text-sm font-medium hover:bg-[#17856A] disabled:opacity-50 transition-colors duration-150"
+          className="accent-button flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50 transition-colors duration-150"
         >
           {isDownloading
             ? <><RefreshCw size={14} className="animate-spin" />Generuji PDF…</>
@@ -190,7 +183,7 @@ export default function ExportPage({
           </div>
 
           {/* Titulní strana */}
-          <div style={sectionStyle}>
+          <div className="surface border border-subtle" style={sectionStyle}>
             <SectionLabel label="Titulní strana" />
             <p className="font-bold text-[#1D9E75]" style={{ fontSize: 22 }}>ArchBrief</p>
             <p className="text-[#E8E8E8] mt-1" style={{ fontSize: 16 }}>{projectName}</p>
@@ -200,7 +193,7 @@ export default function ExportPage({
           </div>
 
           {/* Shrnutí záměru */}
-          <div style={sectionStyle}>
+          <div className="surface border border-subtle" style={sectionStyle}>
             <SectionLabel label="Shrnutí záměru" />
             <div className="space-y-1.5" style={bodyTextStyle}>
               {intent.primary_goal && (
@@ -238,7 +231,7 @@ export default function ExportPage({
           </div>
 
           {/* Vizualizace */}
-          <div style={sectionStyle}>
+          <div className="surface border border-subtle" style={sectionStyle}>
             <SectionLabel label="Vizualizace" />
             {generatedImageUrl ? (
               <img src={generatedImageUrl} alt="Vizualizace" className="w-full rounded-lg"
@@ -251,7 +244,7 @@ export default function ExportPage({
           </div>
 
           {/* Půdorys */}
-          <div style={sectionStyle}>
+          <div className="surface border border-subtle" style={sectionStyle}>
             <SectionLabel label="Schematický půdorys" />
             {floorplanSvg ? (
               <div className="overflow-auto" dangerouslySetInnerHTML={{ __html: floorplanSvg }} />
@@ -264,7 +257,7 @@ export default function ExportPage({
 
           {/* Tabulka místností */}
           {spaces.length > 0 && (
-            <div style={sectionStyle}>
+            <div className="surface border border-subtle" style={sectionStyle}>
               <SectionLabel label="Prostorový program" />
               <table className="w-full" style={{ fontSize: 13 }}>
                 <thead>
@@ -300,8 +293,7 @@ export default function ExportPage({
             <button
               onClick={() => void handleDownload()}
               disabled={isDownloading}
-              className="flex items-center gap-2 px-7 py-3 bg-[#1D9E75] text-white
-                rounded-lg font-medium hover:bg-[#17856A] disabled:opacity-50 transition-colors duration-150"
+              className="accent-button flex items-center gap-2 px-7 py-3 rounded-lg font-medium disabled:opacity-50 transition-colors duration-150"
               style={{ fontSize: 14, width: '100%', justifyContent: 'center' }}
             >
               {isDownloading

@@ -104,17 +104,17 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
   }
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A]">
+    <div className="app-shell min-h-screen">
       {/* Navbar */}
-      <header className="bg-[#0A0A0A] border-b border-[#1E1E1E] px-6 flex items-center gap-2.5" style={{ height: 52 }}>
-        <div className="w-2 h-2 rounded-full bg-[#1D9E75]" />
-          <span className="font-semibold text-white text-sm">ArchBrief</span>
+      <header className="app-shell border-b border-subtle px-6 flex items-center gap-2.5" style={{ height: 52 }}>
+        <div className="w-2 h-2 rounded-full accent-surface" />
+          <span className="font-semibold text-primary text-sm">ArchBrief</span>
         <div className="ml-auto flex items-center gap-4">
           <ThemeToggle />
-          <span className="text-xs text-[#666]">{user.email}</span>
+          <span className="text-xs text-muted truncate max-w-[30vw]">{user.email}</span>
           <button
             onClick={handleLogout}
-            className="flex items-center gap-1.5 text-xs text-[#666] hover:text-[#888] transition-colors duration-150"
+            className="subtle-action flex items-center gap-1.5 text-xs transition-colors duration-150"
           >
             <LogOut size={13} />
             Odhlásit
@@ -142,8 +142,7 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
               />
               <button
                 onClick={confirmName}
-                className="px-3 py-2 bg-[#1D9E75] text-white rounded-lg text-sm font-medium
-                  hover:bg-[#17856A] transition-colors duration-150"
+                className="accent-button px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-150"
               >
                 Vytvořit
               </button>
@@ -157,8 +156,7 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
           ) : (
             <button
               onClick={startNaming}
-              className="flex items-center gap-2 px-4 py-[9px] bg-[#1D9E75] text-white
-                rounded-lg text-[13px] font-medium hover:bg-[#17856A] transition-colors duration-150"
+              className="accent-button flex items-center gap-2 px-4 py-[9px] rounded-lg text-[13px] font-medium transition-colors duration-150"
             >
               <Plus size={15} />
               Nový projekt
@@ -185,8 +183,7 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
             <p className="text-[#666] text-sm mb-4">Zatím žádné projekty</p>
             <button
               onClick={startNaming}
-              className="px-4 py-2 bg-[#1D9E75] text-white rounded-lg text-sm
-                hover:bg-[#17856A] transition-colors duration-150"
+              className="accent-button px-4 py-2 rounded-lg text-sm transition-colors duration-150"
             >
               Začít první projekt
             </button>

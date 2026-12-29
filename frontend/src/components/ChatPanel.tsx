@@ -14,8 +14,22 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const composingRef = useRef(false)
   const restoreFocusRef = useRef(false)
+  const userMovedRef = useRef(false)
   const submittingRef = useRef(false)
   const sendButtonRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    function noteUserMove(event: Event) {
+      const target = event.target
+      if (target !== inputRef.current && target !== sendButtonRef.current) userMovedRef.current = true
+    }
+    document.addEventListener('pointerdown', noteUserMove, true)
+    document.addEventListener('focusin', noteUserMove, true)
+    return () => {
+      document.removeEventListener('pointerdown', noteUserMove, true)
+      document.removeEventListener('focusin', noteUserMove, true)
+    }
+  }, [])
 
   useEffect(() => {
     // Do not open the mobile keyboard merely by opening a conversation.
@@ -26,9 +40,10 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
     if (!isLoading) {
       submittingRef.current = false
       const activeElement = document.activeElement
-      const canRestore = activeElement === document.body || activeElement === sendButtonRef.current || activeElement === null
-      if (restoreFocusRef.current && canRestore) {
-        inputRef.current?.focus()
+      const canRestore = !userMovedRef.current &&
+        (activeElement === document.body || activeElement === sendButtonRef.current || activeElement === null)
+      if (restoreFocusRef.current && canRestore && inputRef.current) {
+        inputRef.current.focus({ preventScroll: true })
       }
       restoreFocusRef.current = false
     }
@@ -43,6 +58,7 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
     if (!text || isLoading || submittingRef.current) return
     submittingRef.current = true
     restoreFocusRef.current = true
+    userMovedRef.current = false
     setInput('')
     onSend(text)
   }
@@ -55,17 +71,14 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
   }
 
   return (
-    <div className="h-full flex flex-col bg-[#0A0A0A]">
+    <div className="app-shell h-full flex flex-col">
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-5 space-y-3">
         {messages.map((msg, i) => (
           <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             <div
-              className="max-w-[78%] px-4 py-3 text-[13px] leading-[1.65]"
+              className={`max-w-[78%] px-4 py-3 text-[13px] leading-[1.65] ${msg.role === 'user' ? 'accent-surface text-on-accent' : 'surface text-secondary border-subtle'}`}
               style={{
-                background: msg.role === 'user' ? '#1D9E75' : '#111111',
-                color: msg.role === 'user' ? '#fff' : '#C8C8C8',
-                border: msg.role === 'user' ? 'none' : '1px solid #1E1E1E',
                 borderRadius: msg.role === 'user' ? '12px 4px 12px 12px' : '4px 12px 12px 12px',
               }}
             >
@@ -78,10 +91,8 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
         {isLoading && (
           <div className="flex justify-start">
             <div
-              className="px-4 py-3"
+              className="surface border-subtle px-4 py-3"
               style={{
-                background: '#111',
-                border: '1px solid #1E1E1E',
                 borderRadius: '4px 12px 12px 12px',
               }}
             >
@@ -89,7 +100,7 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
                 {[0, 1, 2].map(i => (
                   <div
                     key={i}
-                    className="w-1.5 h-1.5 rounded-full bg-[#1D9E75] animate-bounce"
+                    className="w-1.5 h-1.5 rounded-full accent-surface animate-bounce"
                     style={{ animationDelay: `${i * 0.15}s` }}
                   />
                 ))}
@@ -102,7 +113,7 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
       </div>
 
       {/* Input */}
-      <div className="px-5 py-[14px] border-t border-[#141414]">
+      <div className="px-5 py-[14px] border-t border-subtle">
         <div className="flex gap-2">
           <textarea
             ref={inputRef}
@@ -111,23 +122,19 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
             onKeyDown={handleKeyDown}
             onCompositionStart={() => { composingRef.current = true }}
             onCompositionEnd={() => { composingRef.current = false }}
-            onBlur={e => {
-              if (!submittingRef.current && e.relatedTarget !== e.currentTarget.nextElementSibling) restoreFocusRef.current = false
-            }}
             placeholder="Napište zprávu…"
             disabled={isLoading}
             rows={1}
-            className="flex-1 px-[14px] py-[10px] rounded-lg bg-[#111] border border-[#1E1E1E]
-              text-[13px] text-[#E8E8E8] placeholder-[#555] outline-none
-              focus:border-[#2A2A2A] disabled:opacity-50 transition-colors duration-150 resize-none min-h-[42px] max-h-32"
+            className="input-token flex-1 px-[14px] py-[10px] rounded-lg border
+              text-[13px] outline-none disabled:opacity-50 transition-colors duration-150 resize-none min-h-[42px] max-h-32"
           />
           <button
             ref={sendButtonRef}
             onClick={handleSend}
             onMouseDown={() => { restoreFocusRef.current = true }}
             disabled={!input.trim() || isLoading}
-            className="px-4 py-[10px] bg-[#1D9E75] text-white rounded-lg
-              hover:bg-[#17856A] active:scale-95
+            className="accent-button px-4 py-[10px] rounded-lg
+              active:scale-95
               disabled:opacity-40 disabled:cursor-not-allowed
               transition-all duration-150 flex items-center"
           >
