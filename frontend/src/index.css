@@ -28,6 +28,7 @@ body {
   --color-text-faint: #9da5ab;
   --color-accent: #1d9e75;
   --color-accent-hover: #24b487;
+  --color-accent-text: #56d6ad;
   --color-on-accent: #061b14;
   --color-error-bg: #432522;
   --color-error-border: #a05247;
@@ -48,6 +49,7 @@ body {
   --color-text-faint: #53635b;
   --color-accent: #087f5b;
   --color-accent-hover: #066b4d;
+  --color-accent-text: #006b4b;
   --color-on-accent: #ffffff;
   --color-error-bg: #fff0ee;
   --color-error-border: #d58a81;
@@ -65,7 +67,7 @@ body {
 .text-secondary { color: var(--color-text-secondary); }
 .text-muted { color: var(--color-text-muted); }
 .text-faint { color: var(--color-text-faint); }
-.accent-text { color: var(--color-accent); }
+.accent-text { color: var(--color-accent-text); }
 .accent-surface { background: var(--color-accent); }
 .text-on-accent { color: var(--color-on-accent); }
 .accent-button { background: var(--color-accent); color: var(--color-on-accent); }
@@ -76,8 +78,8 @@ body {
 .error-box { background: var(--color-error-bg); border-color: var(--color-error-border); color: var(--color-error-text); }
 .code-null, .code-muted { color: var(--color-text-faint); }
 .code-value { color: var(--color-text-secondary); }
-.code-number { color: var(--color-accent); }
-.code-key { color: var(--color-accent); }
+.code-number { color: var(--color-accent-text); }
+.code-key { color: var(--color-accent-text); }
 .code-divider { border-color: var(--color-border-subtle); }
 .tab-active { color: var(--color-text); background: var(--color-bg); border-color: var(--color-accent); }
 .tab-inactive { color: var(--color-text-faint); background: transparent; border-color: transparent; }

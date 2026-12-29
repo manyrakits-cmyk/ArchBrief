@@ -130,6 +130,8 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
           />
           <button
             ref={sendButtonRef}
+            type="button"
+            aria-label="Odeslat zprávu"
             onClick={handleSend}
             onMouseDown={() => { restoreFocusRef.current = true }}
             disabled={!input.trim() || isLoading}
@@ -138,7 +140,7 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
               disabled:opacity-40 disabled:cursor-not-allowed
               transition-all duration-150 flex items-center"
           >
-            <Send size={15} />
+            <Send size={15} aria-hidden="true" />
           </button>
         </div>
       </div>

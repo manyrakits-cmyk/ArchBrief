@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Moon, Sun } from 'lucide-react'
+import { THEME_TOKENS } from './themeTokens'
 
 export type Theme = 'dark' | 'light'
 
@@ -28,6 +29,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
+    for (const [name, value] of Object.entries(THEME_TOKENS[theme])) {
+      document.documentElement.style.setProperty(name, value)
+    }
     saveTheme(theme)
   }, [theme])
 

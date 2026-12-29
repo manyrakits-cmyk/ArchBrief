@@ -215,14 +215,14 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
                       />
                     ) : (
                       <div className="flex items-center gap-2">
-                        <h3 className="font-medium text-[14px] text-primary group-hover:text-[var(--color-accent)]
+                        <h3 className="font-medium text-[14px] text-primary group-hover:text-[var(--color-accent-text)]
                           transition-colors duration-150 truncate">
                           {project.name}
                         </h3>
                         <button
                           onClick={e => startEditing(project, e)}
                           className="opacity-0 group-hover:opacity-100 text-muted
-                            hover:text-[var(--color-accent)] transition-all duration-150 shrink-0"
+                            hover:text-[var(--color-accent-text)] transition-all duration-150 shrink-0"
                         >
                           <Pencil size={12} />
                         </button>
