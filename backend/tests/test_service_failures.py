@@ -84,4 +84,4 @@ def test_agent_prompt_contains_location_and_no_invented_context_rules():
     assert "site.location" in archbrief_cli._SYSTEM_BASE
     assert "v Pise" in archbrief_cli._SYSTEM_BASE
     assert "Myslíte Pisu?" in archbrief_cli._SYSTEM_BASE
-    assert "nepřidávej okolnosti, které uživatel neřekl" in archbrief_cli._SYSTEM_BASE
+    assert "- Nepřidávej okolnosti, které uživatel neřekl (developerský projekt, sousedství, název stavby…)" in archbrief_cli._SYSTEM_BASE

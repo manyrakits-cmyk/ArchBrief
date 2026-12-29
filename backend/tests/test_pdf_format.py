@@ -78,6 +78,12 @@ def test_sparse_fixture_story_hides_prompt_and_empty_sections():
         assert missing in text
 
 
+def test_apartment_does_not_report_plot_or_storeys_as_missing():
+    missing = p._missing_areas({"project": {"type": "Byt 2+kk"}}, None)
+    assert "parcela" not in missing
+    assert "podlažnost" not in missing
+
+
 def test_pdf_json_attachment_removes_empty_values():
     story = []
     p._section_json(story, {"empty": None, "blank": "", "none": [], "nested": {"x": {}}}, p._styles())

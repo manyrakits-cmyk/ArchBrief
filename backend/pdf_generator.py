@@ -37,6 +37,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 from svglib.svglib import svg2rlg
+from image_generator import _building_type
 
 # ── Konstanty ──────────────────────────────────────────────────────────────────
 
@@ -425,10 +426,12 @@ def _missing_areas(intent_model: dict, floorplan_svg: str | None) -> list[str]:
         missing.append("styl a materiály")
     if not m.get("users"):
         missing.append("uživatelé")
-    if not (plot.get("width") or plot.get("depth")):
-        missing.append("parcela")
-    if not building.get("floors"):
-        missing.append("podlažnost")
+    is_apartment = _building_type(m)[0] == "apartment"
+    if not is_apartment:
+        if not (plot.get("width") or plot.get("depth")):
+            missing.append("parcela")
+        if not building.get("floors"):
+            missing.append("podlažnost")
     return missing
 
 

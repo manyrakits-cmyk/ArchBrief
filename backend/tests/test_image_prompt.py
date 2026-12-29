@@ -78,6 +78,18 @@ def test_building_type_is_detected_from_project_name_and_intent():
         "project": {"name": "Rodinný dům", "type": "novostavba"},
     })
 
+    assert "exterior of a cottage" in build_image_prompt({
+        "project": {"type": "chata"},
+        "intent": {"primary_goal": "obytné podkroví"},
+    })
+    assert "apartment" not in build_image_prompt({
+        "project": {"type": "dům"},
+        "intent": {"primary_goal": "zbytek pozemku"},
+    })
+    assert "interior of an apartment" in build_image_prompt({
+        "project": {"type": "bytový dům"},
+    })
+
 
 def test_region_and_mountain_names_are_translated():
     for location, expected in (

@@ -202,21 +202,23 @@ def _building_type(intent_model: dict) -> tuple[str, bool]:
     """Rozpozná typ stavby z polí, která uživatel mohl použít k jeho popsání."""
     project = intent_model.get("project") or {}
     intent = intent_model.get("intent") or {}
-    source = " ".join(
-        str(value or "") for value in (
-            project.get("type"), project.get("name"), intent.get("primary_goal")
-        )
+    values = (
+        project.get("type"), project.get("name"), intent.get("primary_goal")
     )
-    plain = _strip_diacritics(source).lower()
-    renovated = "rekonstruk" in plain
-    if "byt" in plain or "apartman" in plain or re.search(r"\d\s*\+\s*(?:kk|1)", plain):
-        return "apartment", renovated
-    if "chat" in plain or "chalup" in plain:
-        return "cottage", renovated
-    if "vil" in plain:
-        return "villa", renovated
-    if "rodinn" in plain and "dum" in plain:
-        return "family house", renovated
+    plain_values = [_strip_diacritics(str(value or "")).lower() for value in values]
+    renovated = "rekonstruk" in " ".join(plain_values)
+    type_patterns = (
+        ("apartment", (r"\bbyt", r"\bapartman", r"\d\s*\+\s*(?:kk|1)")),
+        ("cottage", (r"\bchat", r"\bchalup")),
+        ("villa", (r"\bvil",)),
+        ("family house", (r"\brodinn\w*\s+d[uů]m",)),
+    )
+    # Pole mají záměrné pořadí: explicitní typ projektu má přednost před názvem
+    # a cílem, i když pozdější text obsahuje jiný typ stavby.
+    for value in plain_values:
+        for building_type, patterns in type_patterns:
+            if any(re.search(pattern, value) for pattern in patterns):
+                return building_type, renovated
     return (_TYPE_MAP.get(str(project.get("type") or "").strip().lower())
             or _strip_diacritics(str(project.get("type") or "")).strip()
             or "family house"), renovated
