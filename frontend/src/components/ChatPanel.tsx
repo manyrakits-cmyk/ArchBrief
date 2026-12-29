@@ -33,7 +33,7 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
 
   useEffect(() => {
     // Do not open the mobile keyboard merely by opening a conversation.
-    if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus()
+    if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus({ preventScroll: true })
   }, [])
 
   useEffect(() => {

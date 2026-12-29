@@ -106,12 +106,12 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
   return (
     <div className="app-shell min-h-screen">
       {/* Navbar */}
-      <header className="app-shell border-b border-subtle px-6 flex items-center gap-2.5" style={{ height: 52 }}>
+      <header className="app-shell border-b border-subtle px-4 sm:px-6 flex items-center gap-2.5 min-h-[52px] flex-wrap py-2">
         <div className="w-2 h-2 rounded-full accent-surface" />
           <span className="font-semibold text-primary text-sm">ArchBrief</span>
-        <div className="ml-auto flex items-center gap-4">
+        <div className="ml-auto min-w-0 flex items-center gap-3 sm:gap-4 flex-wrap justify-end">
           <ThemeToggle />
-          <span className="text-xs text-muted truncate max-w-[30vw]">{user.email}</span>
+          <span className="text-xs text-muted truncate min-w-0 max-w-[35vw] sm:max-w-[30vw]">{user.email}</span>
           <button
             onClick={handleLogout}
             className="subtle-action flex items-center gap-1.5 text-xs transition-colors duration-150"
@@ -126,8 +126,8 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
       <main className="max-w-[760px] mx-auto px-6 py-10">
         <div className="flex items-center justify-between mb-8">
           <div>
-            <h1 className="text-[22px] font-semibold text-[#E8E8E8]">Moje projekty</h1>
-            <p className="text-[13px] font-medium text-[#666] mt-1">Vaše architektonické záměry</p>
+            <h1 className="text-[22px] font-semibold text-primary">Moje projekty</h1>
+            <p className="text-[13px] font-medium text-secondary mt-1">Vaše architektonické záměry</p>
           </div>
           {isNaming ? (
             <div className="flex items-center gap-2">
@@ -137,8 +137,7 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
                 value={newName}
                 onChange={e => setNewName(e.target.value)}
                 onKeyDown={handleNameKeyDown}
-                className="px-3 py-2 rounded-lg bg-[#111] border border-[#1D9E75] text-sm text-[#E8E8E8]
-                  placeholder-[#333] outline-none w-48"
+                className="input-token px-3 py-2 rounded-lg border text-sm outline-none w-48"
               />
               <button
                 onClick={confirmName}
@@ -148,7 +147,7 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
               </button>
               <button
                 onClick={() => setIsNaming(false)}
-                className="px-3 py-2 text-sm text-[#666] hover:text-[#888] transition-colors duration-150"
+                className="subtle-action px-3 py-2 text-sm transition-colors duration-150"
               >
                 Zrušit
               </button>
@@ -165,13 +164,13 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
         </div>
 
         {isLoading && (
-          <div className="text-center py-16 text-[#666] text-sm">Načítám projekty…</div>
+          <div className="text-center py-16 text-secondary text-sm">Načítám projekty…</div>
         )}
 
         {error && (
           <div className="text-center py-16">
-            <p className="text-red-400 text-sm mb-2">{error}</p>
-            <button onClick={loadProjects} className="text-sm text-[#1D9E75] hover:underline">
+            <p className="error-box inline-block rounded-lg border px-3 py-2 text-sm mb-2">{error}</p>
+            <button onClick={loadProjects} className="block mx-auto text-sm accent-text hover:underline">
               Zkusit znovu
             </button>
           </div>
@@ -179,8 +178,8 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
 
         {!isLoading && !error && projects.length === 0 && (
           <div className="text-center py-16">
-            <FolderOpen size={40} className="mx-auto text-[#222] mb-4" />
-            <p className="text-[#666] text-sm mb-4">Zatím žádné projekty</p>
+            <FolderOpen size={40} className="mx-auto text-faint mb-4" />
+            <p className="text-secondary text-sm mb-4">Zatím žádné projekty</p>
             <button
               onClick={startNaming}
               className="accent-button px-4 py-2 rounded-lg text-sm transition-colors duration-150"
@@ -196,8 +195,8 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
               <div
                 key={project.id}
                 onClick={() => editingId !== project.id && project.session_id && onOpenProject(project.session_id, project.name)}
-                className="w-full text-left bg-[#111] border border-[#1E1E1E] rounded-xl
-                  px-5 py-4 hover:border-[#2A2A2A] hover:bg-[#141414]
+                className="surface surface-hover w-full text-left border border-subtle rounded-xl
+                  px-5 py-4
                   transition-all duration-150 group cursor-pointer"
               >
                 <div className="flex items-start justify-between gap-4">
@@ -211,32 +210,32 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
                         onKeyDown={e => handleEditKeyDown(e, project.id)}
                         onBlur={() => void saveEditing(project.id)}
                         onClick={e => e.stopPropagation()}
-                        className="w-full font-medium text-[#E8E8E8] border-b border-[#1D9E75]
-                          outline-none bg-transparent pb-0.5"
+                        className="input-token w-full font-medium border-0 border-b border-[var(--color-accent)]
+                          outline-none bg-transparent pb-0.5 rounded-none"
                       />
                     ) : (
                       <div className="flex items-center gap-2">
-                        <h3 className="font-medium text-[14px] text-[#E8E8E8] group-hover:text-[#1D9E75]
+                        <h3 className="font-medium text-[14px] text-primary group-hover:text-[var(--color-accent)]
                           transition-colors duration-150 truncate">
                           {project.name}
                         </h3>
                         <button
                           onClick={e => startEditing(project, e)}
-                          className="opacity-0 group-hover:opacity-100 text-[#555]
-                            hover:text-[#1D9E75] transition-all duration-150 shrink-0"
+                          className="opacity-0 group-hover:opacity-100 text-muted
+                            hover:text-[var(--color-accent)] transition-all duration-150 shrink-0"
                         >
                           <Pencil size={12} />
                         </button>
                       </div>
                     )}
                     {project.type && (
-                      <span className="inline-block mt-1 text-xs text-[#666] bg-[#161616]
+                      <span className="inline-block mt-1 text-xs text-muted surface-raised
                         px-2 py-0.5 rounded-full">
                         {project.type}
                       </span>
                     )}
                   </div>
-                  <span className="text-xs font-medium text-[#555] shrink-0">
+                  <span className="text-xs font-medium text-muted shrink-0">
                     {formatDate(project.updated_at)}
                   </span>
                 </div>

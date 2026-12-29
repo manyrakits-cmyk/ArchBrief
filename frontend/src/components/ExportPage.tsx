@@ -144,22 +144,21 @@ export default function ExportPage({
     <div className="app-shell h-screen flex flex-col">
       {/* Header */}
       <header
-        className="app-shell px-5 flex items-center gap-3 shrink-0 border-b border-subtle"
-        style={{ height: 52 }}
+        className="app-shell px-4 sm:px-5 flex items-center gap-3 flex-wrap shrink-0 border-b border-subtle min-h-[52px] py-2"
       >
         <button
           onClick={onBack}
-          className="subtle-action flex items-center gap-1 text-sm transition-colors duration-150"
+          className="subtle-action flex items-center gap-1 text-sm transition-colors duration-150 shrink-0"
         >
           <ChevronLeft size={16} />
           Zpět do projektu
         </button>
-        <div className="flex-1" />
+        <div className="flex-1 min-w-0" />
         <ThemeToggle />
         <button
           onClick={() => void handleDownload()}
           disabled={isDownloading}
-          className="accent-button flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50 transition-colors duration-150"
+          className="accent-button flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50 transition-colors duration-150 shrink-0"
         >
           {isDownloading
             ? <><RefreshCw size={14} className="animate-spin" />Generuji PDF…</>
@@ -174,20 +173,20 @@ export default function ExportPage({
           {/* Nadpis */}
           <div className="flex items-center justify-between mb-6">
             <div>
-              <h1 className="font-semibold text-[#E8E8E8]" style={{ fontSize: 22 }}>
+              <h1 className="font-semibold text-primary" style={{ fontSize: 22 }}>
                 Váš ArchBrief je připraven
               </h1>
-              <p style={{ fontSize: 13, color: '#666', marginTop: 3 }}>Náhled obsahu dokumentu</p>
+              <p className="text-secondary" style={{ fontSize: 13, marginTop: 3 }}>Náhled obsahu dokumentu</p>
             </div>
-            <div className="font-bold text-[#1D9E75]" style={{ fontSize: 20 }}>ArchBrief</div>
+            <div className="font-bold accent-text" style={{ fontSize: 20 }}>ArchBrief</div>
           </div>
 
           {/* Titulní strana */}
           <div className="surface border border-subtle" style={sectionStyle}>
             <SectionLabel label="Titulní strana" />
-            <p className="font-bold text-[#1D9E75]" style={{ fontSize: 22 }}>ArchBrief</p>
-            <p className="text-[#E8E8E8] mt-1" style={{ fontSize: 16 }}>{projectName}</p>
-            <p style={{ fontSize: 12, color: '#666', marginTop: 8 }}>
+            <p className="font-bold accent-text" style={{ fontSize: 22 }}>ArchBrief</p>
+            <p className="text-primary mt-1" style={{ fontSize: 16 }}>{projectName}</p>
+            <p className="text-secondary" style={{ fontSize: 12, marginTop: 8 }}>
               Připraveno pro předání architektovi · {today}
             </p>
           </div>
@@ -197,35 +196,35 @@ export default function ExportPage({
             <SectionLabel label="Shrnutí záměru" />
             <div className="space-y-1.5" style={bodyTextStyle}>
               {intent.primary_goal && (
-                <p><span style={{ color: '#777' }}>Primární cíl:</span>{' '}
-                  <span style={{ color: '#888' }}>{intent.primary_goal}</span></p>
+                <p><span className="text-secondary">Primární cíl:</span>{' '}
+                  <span className="text-primary">{intent.primary_goal}</span></p>
               )}
               {project.type && (
-                <p><span style={{ color: '#777' }}>Typ:</span>{' '}
-                  <span style={{ color: '#888' }}>{project.type}</span></p>
+                <p><span className="text-secondary">Typ:</span>{' '}
+                  <span className="text-primary">{project.type}</span></p>
               )}
               {site.location && (
-                <p><span style={{ color: '#777' }}>Lokalita:</span>{' '}
-                  <span style={{ color: '#888' }}>{site.location}</span></p>
+                <p><span className="text-secondary">Lokalita:</span>{' '}
+                  <span className="text-primary">{site.location}</span></p>
               )}
               {buildingText && (
-                <p><span style={{ color: '#777' }}>Hmota:</span>{' '}
-                  <span style={{ color: '#888' }}>{buildingText}</span></p>
+                <p><span className="text-secondary">Hmota:</span>{' '}
+                  <span className="text-primary">{buildingText}</span></p>
               )}
               {styleText && (
-                <p><span style={{ color: '#777' }}>Styl:</span>{' '}
-                  <span style={{ color: '#888' }}>{styleText}</span></p>
+                <p><span className="text-secondary">Styl:</span>{' '}
+                  <span className="text-primary">{styleText}</span></p>
               )}
               {materialsText && (
-                <p><span style={{ color: '#777' }}>Materiály:</span>{' '}
-                  <span style={{ color: '#888' }}>{materialsText}</span></p>
+                <p><span className="text-secondary">Materiály:</span>{' '}
+                  <span className="text-primary">{materialsText}</span></p>
               )}
               {budgetText && (
-                <p><span style={{ color: '#777' }}>Rozpočet:</span>{' '}
-                  <span style={{ color: '#888' }}>{budgetText}</span></p>
+                <p><span className="text-secondary">Rozpočet:</span>{' '}
+                  <span className="text-primary">{budgetText}</span></p>
               )}
               {!intent.primary_goal && !project.type && !site.location && (
-                <p style={{ color: '#777', fontStyle: 'italic' }}>Záměr zatím nebyl specifikován</p>
+                <p className="text-secondary" style={{ fontStyle: 'italic' }}>Záměr zatím nebyl specifikován</p>
               )}
             </div>
           </div>
@@ -234,10 +233,9 @@ export default function ExportPage({
           <div className="surface border border-subtle" style={sectionStyle}>
             <SectionLabel label="Vizualizace" />
             {generatedImageUrl ? (
-              <img src={generatedImageUrl} alt="Vizualizace" className="w-full rounded-lg"
-                style={{ border: '1px solid #1E1E1E' }} />
+              <img src={generatedImageUrl} alt="Vizualizace" className="w-full rounded-lg border border-subtle" />
             ) : (
-              <p style={{ ...bodyTextStyle, fontStyle: 'italic', color: '#777' }}>
+              <p className="text-secondary" style={{ ...bodyTextStyle, fontStyle: 'italic' }}>
                 Vizualizace nebyla vygenerována
               </p>
             )}
@@ -249,7 +247,7 @@ export default function ExportPage({
             {floorplanSvg ? (
               <div className="overflow-auto" dangerouslySetInnerHTML={{ __html: floorplanSvg }} />
             ) : (
-              <p style={{ ...bodyTextStyle, fontStyle: 'italic', color: '#777' }}>
+              <p className="text-secondary" style={{ ...bodyTextStyle, fontStyle: 'italic' }}>
                 Půdorys nebyl vygenerován
               </p>
             )}
@@ -261,7 +259,7 @@ export default function ExportPage({
               <SectionLabel label="Prostorový program" />
               <table className="w-full" style={{ fontSize: 13 }}>
                 <thead>
-                  <tr style={{ background: '#1D9E75', color: '#fff' }}>
+                  <tr className="table-accent">
                     <th className="text-left px-3 py-2 rounded-tl-lg" style={{ fontSize: 12 }}>Místnost</th>
                     <th className="text-right px-3 py-2 rounded-tr-lg" style={{ fontSize: 12 }}>Plocha</th>
                   </tr>
@@ -275,9 +273,9 @@ export default function ExportPage({
                       ? (space as Record<string, unknown>).area_target ?? (space as Record<string, unknown>).area
                       : null
                     return (
-                      <tr key={i} style={{ background: i % 2 === 0 ? '#161616' : '#111' }}>
-                        <td className="px-3 py-2" style={{ color: '#888' }}>{name}</td>
-                        <td className="px-3 py-2 text-right" style={{ color: '#777' }}>
+                      <tr key={i} className="table-row">
+                        <td className="px-3 py-2 text-primary">{name}</td>
+                        <td className="px-3 py-2 text-right text-secondary">
                           {area ? `${area} m²` : '—'}
                         </td>
                       </tr>
