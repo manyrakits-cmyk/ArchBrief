@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import importlib
 from copy import deepcopy
+import re
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -65,3 +67,21 @@ def test_model_can_be_overridden_by_environment(monkeypatch):
     finally:
         monkeypatch.delenv("ARCHBRIEF_MODEL", raising=False)
         importlib.reload(archbrief_cli)
+
+
+def test_agent_timeout_budget_fits_gunicorn_timeout():
+    import agent
+
+    procfile = (Path(__file__).parents[1] / "Procfile").read_text(encoding="utf-8")
+    gunicorn_timeout = int(re.search(r"--timeout (\d+)", procfile).group(1))
+    timeout = agent._client.timeout
+    read = getattr(timeout, "read", timeout.read)
+    connect = getattr(timeout, "connect", timeout.connect)
+    assert (agent._client.max_retries + 1) * (read + connect) < gunicorn_timeout
+
+
+def test_agent_prompt_contains_location_and_no_invented_context_rules():
+    assert "site.location" in archbrief_cli._SYSTEM_BASE
+    assert "v Pise" in archbrief_cli._SYSTEM_BASE
+    assert "Myslíte Pisu?" in archbrief_cli._SYSTEM_BASE
+    assert "- Nepřidávej okolnosti, které uživatel neřekl (developerský projekt, sousedství, název stavby…)" in archbrief_cli._SYSTEM_BASE

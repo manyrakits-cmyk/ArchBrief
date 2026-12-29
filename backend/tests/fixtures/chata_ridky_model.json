@@ -1,0 +1,18 @@
+{
+  "project": {"name": "Chata Beskydy", "type": "rekonstrukce"},
+  "intent": {
+    "primary_goal": "pohodlnější víkendové bydlení",
+    "secondary_goals": ["více světla"]
+  },
+  "goals": ["zachovat atmosféru", "zlepšit provoz"],
+  "users": [],
+  "site": {
+    "location": "Beskydy",
+    "plot": {"width": null, "depth": null},
+    "orientation": {"north": null, "access_side": null}
+  },
+  "program": {"spaces": [], "relationships": []},
+  "building": {"floors": null, "roof_type": ""},
+  "style": {"keywords": [], "materials": [], "atmosphere": ""},
+  "budget": {"target": null, "max": null}
+}

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import unicodedata
 import zlib
+import re
 
 import fal_client
 
@@ -122,6 +123,10 @@ _COUNTRIES = {
     "slovensko": "Slovakia", "rakousko": "Austria", "nemecko": "Germany",
     "chorvatsko": "Croatia", "spanelsko": "Spain", "portugalsko": "Portugal",
     "recko": "Greece", "francie": "France", "slovinsko": "Slovenia",
+    "kalabrie": "Calabria", "toskansko": "Tuscany", "sicilie": "Sicily",
+    "apulie": "Apulia", "orlicke hory": "Orlicke Mountains",
+    "krkonose": "Krkonose Mountains", "sumava": "Bohemian Forest",
+    "morava": "Moravia", "jizni morava": "South Moravia",
 }
 
 # Lokalita, která není místem, ale poznámkou ("hledá se — preference jižní svah")
@@ -193,6 +198,32 @@ def _location_phrase(location: str) -> str:
     return ", ".join(p for p in parts if p)
 
 
+def _building_type(intent_model: dict) -> tuple[str, bool]:
+    """Rozpozná typ stavby z polí, která uživatel mohl použít k jeho popsání."""
+    project = intent_model.get("project") or {}
+    intent = intent_model.get("intent") or {}
+    values = (
+        project.get("type"), project.get("name"), intent.get("primary_goal")
+    )
+    plain_values = [_strip_diacritics(str(value or "")).lower() for value in values]
+    renovated = "rekonstruk" in " ".join(plain_values)
+    type_patterns = (
+        ("apartment", (r"\bbyt", r"\bapartman", r"\d\s*\+\s*(?:kk|1)")),
+        ("cottage", (r"\bchat", r"\bchalup")),
+        ("villa", (r"\bvil",)),
+        ("family house", (r"\brodinn\w*\s+d[uů]m",)),
+    )
+    # Pole mají záměrné pořadí: explicitní typ projektu má přednost před názvem
+    # a cílem, i když pozdější text obsahuje jiný typ stavby.
+    for value in plain_values:
+        for building_type, patterns in type_patterns:
+            if any(re.search(pattern, value) for pattern in patterns):
+                return building_type, renovated
+    return (_TYPE_MAP.get(str(project.get("type") or "").strip().lower())
+            or _strip_diacritics(str(project.get("type") or "")).strip()
+            or "family house"), renovated
+
+
 def build_image_prompt(intent_model: dict) -> str:
     """
     Sestaví anglický prompt pro image generation z intent_model.
@@ -204,17 +235,20 @@ def build_image_prompt(intent_model: dict) -> str:
     style = intent_model.get("style") or {}
 
     # Typ projektu + podlažnost
-    project_type = ((intent_model.get("project") or {}).get("type") or "").strip().lower()
-    en_type = _TYPE_MAP.get(project_type) or _strip_diacritics(project_type) or "family house"
-    floors = _floors_phrase(building.get("floors"))
+    en_type, renovated = _building_type(intent_model)
+    is_apartment = en_type == "apartment"
+    if renovated:
+        en_type = f"renovated {en_type}"
+    floors = "" if is_apartment else _floors_phrase(building.get("floors"))
     head = f"{floors} {en_type}" if floors else en_type
 
     parts: list[str] = [head]
 
     # Střecha
-    roof = _match_stems(str(building.get("roof_type") or ""), _ROOF_STEMS)
-    if roof:
-        parts.append(roof[0])
+    if not is_apartment:
+        roof = _match_stems(str(building.get("roof_type") or ""), _ROOF_STEMS)
+        if roof:
+            parts.append(roof[0])
 
     # Materiály a styl (materiály napřed), bez duplicit
     terms: list[str] = []
@@ -252,7 +286,11 @@ def build_image_prompt(intent_model: dict) -> str:
                 break
     parts.extend(features)
 
-    return f"Photorealistic exterior of a {', '.join(parts)}, {_SUFFIX}"
+    view = "interior" if is_apartment else "exterior"
+    article = "an" if is_apartment and not en_type.startswith("renovated") else "a"
+    if is_apartment:
+        parts.insert(1, "living room")
+    return f"Photorealistic {view} of {article} {', '.join(parts)}, {_SUFFIX}"
 
 
 def image_seed(session_id: str) -> int:

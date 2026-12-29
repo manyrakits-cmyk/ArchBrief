@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import sys
+import json
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -47,6 +49,47 @@ def test_pdf_uses_font_with_czech_glyphs():
     font = pdfmetrics.getFont(p.FONT)
     for ch in "čřěůňťďČŘŠŽ":
         assert ord(ch) in font.face.charToGlyph, ch
+
+
+def test_heading_styles_have_sufficient_leading():
+    styles = p._styles()
+    for name in ("title", "subtitle", "h2"):
+        assert styles[name].leading >= styles[name].fontSize
+
+
+def test_sparse_fixture_story_hides_prompt_and_empty_sections():
+    fixture = Path(__file__).parent / "fixtures" / "chata_ridky_model.json"
+    model = json.loads(fixture.read_text(encoding="utf-8"))
+    story = []
+    styles = p._styles()
+    p._section_summary(story, model, styles)
+    p._section_image(story, None, "technical prompt must not appear", styles)
+    p._section_floorplan(story, None, styles)
+    p._section_program(story, model, styles)
+    p._section_unknown(story, model, None, styles)
+    p._section_json(story, model, styles)
+    text = "\n".join(getattr(item, "text", "") for item in story)
+    assert "Cíle" in text and "Vedlejší cíle" in text
+    assert "technical prompt" not in text
+    assert "Schematický půdorys" not in text
+    assert "Prostorový program" not in text
+    assert "Zatím nezjištěno" in text
+    for missing in ("prostorový program", "rozpočet", "styl a materiály", "uživatelé", "parcela", "podlažnost"):
+        assert missing in text
+
+
+def test_apartment_does_not_report_plot_or_storeys_as_missing():
+    missing = p._missing_areas({"project": {"type": "Byt 2+kk"}}, None)
+    assert "parcela" not in missing
+    assert "podlažnost" not in missing
+
+
+def test_pdf_json_attachment_removes_empty_values():
+    story = []
+    p._section_json(story, {"empty": None, "blank": "", "none": [], "nested": {"x": {}}}, p._styles())
+    text = "\n".join(getattr(item, "text", "") for item in story)
+    assert "Příloha: datový model" in text
+    assert "empty" not in text and "blank" not in text and "nested" not in text
 
 
 def test_generate_pdf_smoke():
