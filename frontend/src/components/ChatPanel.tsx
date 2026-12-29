@@ -11,6 +11,28 @@ interface Props {
 export default function ChatPanel({ messages, onSend, isLoading }: Props) {
   const [input, setInput] = useState('')
   const bottomRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const composingRef = useRef(false)
+  const restoreFocusRef = useRef(false)
+  const submittingRef = useRef(false)
+  const sendButtonRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    // Do not open the mobile keyboard merely by opening a conversation.
+    if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    if (!isLoading) {
+      submittingRef.current = false
+      const activeElement = document.activeElement
+      const canRestore = activeElement === document.body || activeElement === sendButtonRef.current || activeElement === null
+      if (restoreFocusRef.current && canRestore) {
+        inputRef.current?.focus()
+      }
+      restoreFocusRef.current = false
+    }
+  }, [isLoading])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -18,13 +40,15 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
 
   function handleSend() {
     const text = input.trim()
-    if (!text || isLoading) return
+    if (!text || isLoading || submittingRef.current) return
+    submittingRef.current = true
+    restoreFocusRef.current = true
     setInput('')
     onSend(text)
   }
 
-  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey && !composingRef.current && !e.nativeEvent.isComposing) {
       e.preventDefault()
       handleSend()
     }
@@ -80,19 +104,27 @@ export default function ChatPanel({ messages, onSend, isLoading }: Props) {
       {/* Input */}
       <div className="px-5 py-[14px] border-t border-[#141414]">
         <div className="flex gap-2">
-          <input
-            type="text"
+          <textarea
+            ref={inputRef}
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
+            onCompositionStart={() => { composingRef.current = true }}
+            onCompositionEnd={() => { composingRef.current = false }}
+            onBlur={e => {
+              if (!submittingRef.current && e.relatedTarget !== e.currentTarget.nextElementSibling) restoreFocusRef.current = false
+            }}
             placeholder="Napište zprávu…"
             disabled={isLoading}
+            rows={1}
             className="flex-1 px-[14px] py-[10px] rounded-lg bg-[#111] border border-[#1E1E1E]
               text-[13px] text-[#E8E8E8] placeholder-[#555] outline-none
-              focus:border-[#2A2A2A] disabled:opacity-50 transition-colors duration-150"
+              focus:border-[#2A2A2A] disabled:opacity-50 transition-colors duration-150 resize-none min-h-[42px] max-h-32"
           />
           <button
+            ref={sendButtonRef}
             onClick={handleSend}
+            onMouseDown={() => { restoreFocusRef.current = true }}
             disabled={!input.trim() || isLoading}
             className="px-4 py-[10px] bg-[#1D9E75] text-white rounded-lg
               hover:bg-[#17856A] active:scale-95

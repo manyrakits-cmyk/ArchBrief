@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus, LogOut, FolderOpen, Pencil } from 'lucide-react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from '../supabase'
+import { ThemeToggle } from '../theme'
 
 interface Project {
   id: string
@@ -107,8 +108,9 @@ export default function ProjectList({ user, authToken, onOpenProject, onNewProje
       {/* Navbar */}
       <header className="bg-[#0A0A0A] border-b border-[#1E1E1E] px-6 flex items-center gap-2.5" style={{ height: 52 }}>
         <div className="w-2 h-2 rounded-full bg-[#1D9E75]" />
-        <span className="font-semibold text-white text-sm">ArchBrief</span>
+          <span className="font-semibold text-white text-sm">ArchBrief</span>
         <div className="ml-auto flex items-center gap-4">
+          <ThemeToggle />
           <span className="text-xs text-[#666]">{user.email}</span>
           <button
             onClick={handleLogout}

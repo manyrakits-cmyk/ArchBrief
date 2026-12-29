@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { supabase } from '../supabase'
+import { ThemeToggle } from '../theme'
 
 export default function AuthForm() {
   const [mode, setMode] = useState<'login' | 'signup'>('login')
@@ -39,7 +40,8 @@ export default function AuthForm() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A] flex items-center justify-center p-4">
+    <div className="min-h-screen bg-[#0A0A0A] flex items-center justify-center p-4 relative">
+      <div className="absolute top-4 right-4"><ThemeToggle /></div>
       <div className="w-full max-w-sm bg-[#111] rounded-2xl border border-[#1E1E1E] p-8">
         {/* Logo */}
         <div className="flex items-center gap-2 mb-8">

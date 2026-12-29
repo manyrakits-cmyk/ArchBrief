@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ChevronLeft, Download, RefreshCw } from 'lucide-react'
 import type { IntentModel } from '../App'
+import { ThemeToggle } from '../theme'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 
@@ -160,6 +161,7 @@ export default function ExportPage({
           Zpět do projektu
         </button>
         <div className="flex-1" />
+        <ThemeToggle />
         <button
           onClick={() => void handleDownload()}
           disabled={isDownloading}

@@ -7,10 +7,23 @@ import ChatPanel from './components/ChatPanel'
 import ModelPanel from './components/ModelPanel'
 import ExportPage from './components/ExportPage'
 import { LogOut, ChevronLeft, Download } from 'lucide-react'
+import { ThemeProvider, ThemeToggle } from './theme'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const LS_SESSION = 'archbrief_session_id'
 const LS_PROJECT_NAME = 'archbrief_project_name'
+
+function safeGet(key: string): string | null {
+  try { return window.localStorage.getItem(key) } catch { return null }
+}
+
+function safeSet(key: string, value: string) {
+  try { window.localStorage.setItem(key, value) } catch { /* storage is optional */ }
+}
+
+function safeRemove(key: string) {
+  try { window.localStorage.removeItem(key) } catch { /* storage is optional */ }
+}
 
 export interface Message {
   role: 'user' | 'assistant'
@@ -22,6 +35,10 @@ export type IntentModel = Record<string, unknown>
 type View = 'auth' | 'projects' | 'chat' | 'export'
 
 export default function App() {
+  return <ThemeProvider><AppContent /></ThemeProvider>
+}
+
+function AppContent() {
   const [user, setUser] = useState<User | null>(null)
   const [authToken, setAuthToken] = useState<string>('')
   const [view, setView] = useState<View>('auth')
@@ -51,8 +68,8 @@ export default function App() {
       if (session) {
         setUser(session.user)
         setAuthToken(session.access_token)
-        const savedSid = localStorage.getItem(LS_SESSION)
-        const savedName = localStorage.getItem(LS_PROJECT_NAME) ?? 'Nový projekt'
+        const savedSid = safeGet(LS_SESSION)
+        const savedName = safeGet(LS_PROJECT_NAME) ?? 'Nový projekt'
         if (savedSid) {
           void handleOpenProject(savedSid, savedName)
         } else {
@@ -87,8 +104,8 @@ export default function App() {
     setImageError(null)
     setFloorplanSvg(null)
     setProjectId(null)
-    localStorage.removeItem(LS_SESSION)
-    localStorage.removeItem(LS_PROJECT_NAME)
+    safeRemove(LS_SESSION)
+    safeRemove(LS_PROJECT_NAME)
   }
 
   async function authHeaders() {
@@ -124,8 +141,8 @@ export default function App() {
       setIntentModel(data.intent_model)
       setMessages([{ role: 'assistant', content: data.assistant_message }])
       setProjectName(name)
-      localStorage.setItem(LS_SESSION, data.session_id)
-      localStorage.setItem(LS_PROJECT_NAME, name)
+      safeSet(LS_SESSION, data.session_id)
+      safeSet(LS_PROJECT_NAME, name)
       setView('chat')
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Chyba při vytváření projektu')
@@ -156,8 +173,8 @@ export default function App() {
       setImagePrompt((data as Record<string, unknown>).image_prompt as string ?? null)
       setFloorplanSvg((data as Record<string, unknown>).floorplan_svg as string ?? null)
       setProjectName(resolvedName)
-      localStorage.setItem(LS_SESSION, sid)
-      localStorage.setItem(LS_PROJECT_NAME, resolvedName)
+      safeSet(LS_SESSION, sid)
+      safeSet(LS_PROJECT_NAME, resolvedName)
       setView('chat')
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Chyba při načítání projektu')
@@ -283,6 +300,7 @@ export default function App() {
           <ChevronLeft size={15} />
           Projekty
         </button>
+        <ThemeToggle />
         <div className="w-px h-4" style={{ background: '#1E1E1E' }} />
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-[#1D9E75]" />
