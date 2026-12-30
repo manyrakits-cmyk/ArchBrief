@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import AuthForm from './components/AuthForm'
@@ -13,6 +13,7 @@ import type { PropertyPhoto } from './components/PropertyPhotosPanel'
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const LS_SESSION = 'archbrief_session_id'
 const LS_PROJECT_NAME = 'archbrief_project_name'
+const AB001_UI_ENABLED = import.meta.env.VITE_AB001_ENABLED === 'true'
 
 function safeGet(key: string): string | null {
   try { return window.localStorage.getItem(key) } catch { return null }
@@ -64,6 +65,9 @@ function AppContent() {
   const [projectId, setProjectId] = useState<string | null>(null)
   const [photos, setPhotos] = useState<PropertyPhoto[]>([])
   const [brief, setBrief] = useState<{ id: string; revision: number; source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] } | null>(null)
+  const [visualizationRun, setVisualizationRun] = useState<{ status: string; output_storage_key?: string } | null>(null)
+  const visualizationLoadRef = useRef(0)
+  const idempotencyKeyRef = useRef<string | null>(null)
 
   // Auth listener
   useEffect(() => {
@@ -109,6 +113,9 @@ function AppContent() {
     setProjectId(null)
     setPhotos([])
     setBrief(null)
+    setVisualizationRun(null)
+    visualizationLoadRef.current += 1
+    idempotencyKeyRef.current = null
     safeRemove(LS_SESSION)
     safeRemove(LS_PROJECT_NAME)
   }
@@ -228,14 +235,18 @@ function AppContent() {
   }
 
   async function loadVisualizationData(pid: string) {
+    const requestId = ++visualizationLoadRef.current
     try {
       const headers = await authHeaders()
-      const [images, briefs] = await Promise.all([
+      const [images, briefs, runs] = await Promise.all([
         fetch(`${API}/api/projects/${pid}/images`, { headers }).then(r => r.json()),
         fetch(`${API}/api/projects/${pid}/visualization-briefs`, { headers }).then(r => r.json()),
+        fetch(`${API}/api/projects/${pid}/visualizations`, { headers }).then(r => r.json()),
       ])
+      if (requestId !== visualizationLoadRef.current) return
       if (Array.isArray(images)) setPhotos(images as PropertyPhoto[])
-      if (Array.isArray(briefs) && briefs[0]) setBrief(briefs[0])
+      if (Array.isArray(briefs)) setBrief(briefs[0] ?? null)
+      if (Array.isArray(runs)) setVisualizationRun(runs[0] ?? null)
     } catch { /* AB-001 data is optional until migration is applied */ }
   }
 
@@ -243,9 +254,12 @@ function AppContent() {
     if (!projectId || !brief || isGenerating) return
     setIsGenerating(true); setImageError(null)
     try {
-      const res = await fetch(`${API}/api/projects/${projectId}/visualizations`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ brief_id: brief.id, idempotency_key: crypto.randomUUID() }) })
-      const data = await res.json() as { error?: string }
+      const idempotencyKey = idempotencyKeyRef.current ?? crypto.randomUUID()
+      idempotencyKeyRef.current = idempotencyKey
+      const res = await fetch(`${API}/api/projects/${projectId}/visualizations`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ brief_id: brief.id, idempotency_key: idempotencyKey }) })
+      const data = await res.json() as { error?: string; status?: string; output_storage_key?: string }
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+      setVisualizationRun({ status: data.status ?? 'unknown', output_storage_key: data.output_storage_key })
     } catch (e) { setImageError(e instanceof Error ? e.message : 'Návrh se nepodařilo spustit.') } finally { setIsGenerating(false) }
   }
 
@@ -363,14 +377,7 @@ function AppContent() {
             isGenerating={isGenerating}
             onGenerate={generateImage}
             floorplanSvg={floorplanSvg}
-            api={API}
-            projectId={projectId}
-            headers={authHeaders}
-            photos={photos}
-            brief={brief}
-            onPhotosChange={setPhotos}
-            onBriefConfirmed={setBrief}
-            onStartVisualization={() => void startVisualization()}
+            {...(AB001_UI_ENABLED ? { api: API, projectId, headers: authHeaders, photos, brief, onPhotosChange: setPhotos, onBriefConfirmed: setBrief, onStartVisualization: () => void startVisualization() } : {})}
           />
         </div>
       </div>

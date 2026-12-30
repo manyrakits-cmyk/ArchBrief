@@ -1,48 +1,38 @@
-# AB-001 provozní a migrační checklist
+# AB-001: provozní a bezpečnostní předání
 
-## Stav před aktivací
+Tento dokument popisuje stav k lokálnímu opravnému kolu. Nejde o potvrzení živé migrace, placeného pilotu ani nezávislou bezpečnostní/DB oponenturu.
 
-AB-001 je implementováno jako připravený kód, ale nová schémata nejsou aplikována a placené generování je bezpečně vypnuté. Aktivace vyžaduje samostatné provozní schválení, soukromý bucket a konkrétní autorizovaný limit. `AB001_MAX_COST_USD` je pouze konfigurace po schválení; jeho hodnota není v repozitáři.
+## Co je v kódu
 
-Fal adaptér vychází z oficiální dokumentace fal client setup/inference: serverový klient čte `FAL_KEY`, podporuje `run`, `submit` a queue requesty, a referenční obrázek se předává jako URL. Ověření: https://fal.ai/docs/documentation/model-apis/inference/client-setup a https://fal.ai/docs/documentation/model-apis/inference. Cena a retence nebyly ověřeny a zůstávají blokátorem aktivace. Výsledek poskytovatele nebyl v tomto běhu volán.
+- `project_images.py` ověřuje skutečný JPEG/PNG/WebP formát, odmítá animaci, drží limit čtení na 10 MB, dekóduje EXIF orientaci a ukládá normalizovaný JPEG. Vlastnictví se kontroluje před list/detail/smazáním; signed URL se vytváří až po autorizaci.
+- `visualization_brief.py` vytváří neměnné revize, validuje povolený pohled a zahrnuje omezení do promptu.
+- `visualization_runs.py` ověřuje aktivní podklad, ukládá prompt/source/revizi/idempotency key, volá pouze existující provider adaptér po explicitní konfiguraci, ukládá provider request ID a výsledek do soukromého storage. Stav je `running`, `completed`, `failed` nebo `unknown`; retry stejného klíče vrací existující řádek.
+- `migrations/ab001_visualizations.sql` obsahuje RLS politiky pro nové tabulky, soukromý bucket a owner-only storage policies, index jediného aktivního běhu a DB limity 5 podkladů/10 variant. Migrace se v tomto běhu nespustila.
+- UI má samostatný fotografický režim za `VITE_AB001_ENABLED=true`. Bez něj zůstává původní textový režim bez veřejného inspiračního uploadu. Potvrzený brief lze editovat pouze vytvořením nové revize.
 
-## Migrace
+## Limity a blokace
 
-1. Zkontrolovat skutečné `projects` schema a UUID typy.
-2. Administrátor provede `backend/migrations/ab001_visualizations.sql` v schváleném prostředí.
-3. Vytvořit soukromý bucket s prefixem uživatele/projektu a politikami vlastnictví.
-4. Ověřit RLS/přístupové politiky negativními testy uživatele A/B.
-5. Nastavit `AB001_GENERATION_ENABLED=true` a schválené `AB001_MAX_COST_USD` až po schválení denního a běhového limitu.
+Výchozí placená blokace zůstává aktivní. Nestačí neprázdný `AB001_MAX_COST_USD`: běh vyžaduje `AB001_GENERATION_ENABLED=true`, kladný numerický schválený cap a kladné `AB001_APPROVED_RUN_LIMIT` a `AB001_APPROVED_DAILY_LIMIT`. Kód z těchto hodnot nevymýšlí cenu; produkční schválení, denní provozní pravidla, retence a cena jsou stále mimo tento běh.
 
-Migrace se zde nespouštěla. Bez ní UI načte prázdný stav a existující chat/export zůstává použitelný.
+## Důkazy a nedokončené ověření
 
-## Rollback
-
-Nejdříve nastavit `AB001_GENERATION_ENABLED=false`. Zablokovat nové běhy, dokončit nebo označit neznámé provider requesty, poté znepřístupnit a opakovatelně odstranit objekty a záznamy AB-001. Teprve po kontrole vazeb odstranit tabulky v pořadí `visualization_runs`, `visualization_briefs`, `project_images`. Starý chat a stará textová vizualizace se nemají měnit.
+| Kritérium | Stav | Důkaz / mezera |
+|---|---|---|
+| Validace obrázku, EXIF, animace, bounded read | implementováno; testy čekají na pytest/Pillow | `project_images.py`, `tests/test_ab001_security_flow.py` |
+| Vlastnictví a krátkodobé signed URL | implementováno zdrojově | integrační A/B Supabase test nebyl spuštěn |
+| Brief/revize/omezení | implementováno; frontend kontrakt doplněn | živý backend nebyl spuštěn |
+| Provider argumenty, request ID, storage, timeout/restart | implementováno jako adaptér; default blokován | provider mock nebyl v tomto runneru spuštěn, ostré API nebylo voláno |
+| Atomický souběh a limity | připraveno v migraci přes index/trigger | migrace nebyla aplikována, DB race test proto není důkaz živé DB |
+| Mazání/tombstone/retry | implementováno zdrojově | storage failure test čeká na backend test runtime |
+| Frontend průchod | 28 unit/komponentových testů nyní v repozitáři | browserový průchod a screenshoty nejsou doloženy |
+| Desktop/mobilní browser, focus/klávesnice | blokátor | v prostředí nebyl použit dostupný browser runner; nelze tvrdit hotové |
 
 ## Ověření v tomto runneru
 
-| Akceptační kritérium | Stav | Důkaz |
-|---|---|---|
-| Validace formátu, 10 MB, 24 MP, orientace/EXIF, resize | implementováno; testováno mock/unit | `project_images.normalize_image`, `test_ab001_contract.py`; Pillow nebyl v prostředí nainstalován |
-| Vlastnictví projektu/session/assetu | implementováno; neověřeno integračně | kontrola `user_id` v serveru/agentovi; chybí pytest runtime |
-| Brief bez generování, potvrzení a revize | implementováno; testováno unit zdrojově | `visualization_brief.py`, nový kontraktní test |
-| Provider dostane vybraný obraz | připraveno; neověřeno | placený provider nebyl volán |
-| Idempotence a jeden aktivní běh | implementováno v kontraktu; neověřeno DB integrací | `visualization_runs.py` |
-| Trvalý soukromý výsledek | neověřeno/blokováno | migrace/storage/provozní schválení chybí |
-| Mazání a částečné selhání storage | implementováno; neověřeno integračně | kompenzační stav `delete_failed` |
-| Reálný browser, viewporty, témata, klávesnice | blokováno | `chromium`, `chromium-browser`, `google-chrome` ani `playwright` nejsou dostupné; screenshot nevznikl |
-| Regrese původního chatu, půdorysu, exportu | neověřeno v runneru | frontend/backend test runner chybí závislosti |
-| Placený pilot interiér/exteriér | blokováno | výslovně mimo autorizaci; cena/retence nedoloženy |
+- `cd backend && python3 -m pytest -q` — **nelze spustit**, `No module named pytest`.
+- `cd backend && python3 -c "import server"` — **nelze spustit**, `No module named dotenv`.
+- `cd frontend && npm --cache /tmp/npm-cache test` — **prošlo**, 5 souborů / 28 testů.
+- `cd frontend && npm --cache /tmp/npm-cache run build` — **prošlo**, TypeScript i Vite build.
+- Browserové screenshoty — **blokátor**, browser nebyl dostupný; žádné screenshoty nebyly vydávány za důkaz.
 
-### Přesné příkazy a výsledky
-
-- `cd backend && python -m pytest` — blokováno: `python: command not found`.
-- `cd backend && python3 -m pytest` — blokováno: `No module named pytest`.
-- `cd backend && python -c "import server"` — blokováno: `python: command not found`.
-- `cd backend && python3 -c "import server"` — blokováno: `No module named dotenv`.
-- `cd frontend && npm --cache /tmp/npm-cache test` — blokováno: `vitest: not found`.
-- `cd frontend && npm --cache /tmp/npm-cache run build` — blokováno: `tsc: not found`.
-- Browserové ověření — blokováno chybějícím browserem/testovací knihovnou; nebylo vydáváno za ověřené.
-
-Před ostrým provozem musí koordinátorka provést nezávislou bezpečnostní/DB oponenturu, aplikovat schválenou migraci, ověřit storage, cenu/retenci a následně dodat browserové i providerové důkazy. Tento dokument není prohlášením o nezávislé kontrole.
+Před aktivací je nutná nezávislá bezpečnostní/DB oponentura, kontrola skutečného schématu `projects`, schválené nasazení migrace, A/B negativní testy s uživateli A/B a samostatné rozhodnutí o ceně/retenci.

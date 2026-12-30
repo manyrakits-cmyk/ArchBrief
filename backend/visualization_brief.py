@@ -4,9 +4,12 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 ALLOWED_VIEWS = {"interior", "exterior"}
+MAX_PRESERVE = 20
 
 
 def validate_brief(data: dict) -> dict:
+    if not isinstance(data, dict):
+        raise ValueError("Brief musí být objekt.")
     view = data.get("view_type")
     source_image_id = str(data.get("source_image_id") or "").strip()
     if view not in ALLOWED_VIEWS or not source_image_id:
@@ -15,7 +18,7 @@ def validate_brief(data: dict) -> dict:
         "source_image_id": source_image_id,
         "view_type": view,
         "change_requests": str(data.get("change_requests") or "").strip()[:4000],
-        "preserve_requirements": [str(x)[:200] for x in (data.get("preserve_requirements") or [])[:20]],
+        "preserve_requirements": [str(x)[:200] for x in (data.get("preserve_requirements") or [])[:MAX_PRESERVE]],
         "style": str(data.get("style") or "").strip()[:500],
         "materials": str(data.get("materials") or "").strip()[:500],
         "colors": str(data.get("colors") or "").strip()[:500],
@@ -44,4 +47,5 @@ def brief_prompt(brief: dict) -> str:
             f"requested changes: {brief.get('change_requests', '')}; "
             f"preserve exactly as visible where possible: {preserve}; "
             f"style: {brief.get('style', '')}; materials: {brief.get('materials', '')}; "
-            f"colors: {brief.get('colors', '')}. Illustrative only, no construction facts.")
+            f"colors: {brief.get('colors', '')}; limitations: {brief.get('limitations', '')}. "
+            "Illustrative only, no construction facts; obey the stated limitations.")

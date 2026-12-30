@@ -1,6 +1,5 @@
-import { useRef, useState } from 'react'
-import { Image, Upload, RefreshCw } from 'lucide-react'
-import { supabase } from '../supabase'
+import { useState } from 'react'
+import { Image, RefreshCw } from 'lucide-react'
 import type { IntentModel } from '../App'
 import FloorplanPanel from './FloorplanPanel'
 import PropertyPhotosPanel, { type PropertyPhoto } from './PropertyPhotosPanel'
@@ -32,30 +31,9 @@ function JsonNode({ value, depth = 0 }: { value: unknown; depth?: number }) {
 }
 
 export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imageError, isGenerating, onGenerate, floorplanSvg, api, projectId, headers, photos = [], brief = null, onPhotosChange, onBriefConfirmed, onStartVisualization }: Props) {
-  const [referenceFile, setReferenceFile] = useState<File | null>(null)
-  const [referencePreview, setReferencePreview] = useState<string | null>(null)
   const [isUploading, setIsUploading] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const [activeTab, setActiveTab] = useState<'model' | 'floorplan'>('model')
   const busy = isGenerating || isUploading
-
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setReferenceFile(file); setReferencePreview(URL.createObjectURL(file)); e.target.value = ''
-  }
-
-  async function handleGenerate() {
-    let referenceUrl: string | undefined
-    if (referenceFile) {
-      setIsUploading(true)
-      try {
-        const { data, error } = await supabase.storage.from('reference-images').upload(`${Date.now()}-${referenceFile.name}`, referenceFile)
-        if (data && !error) referenceUrl = supabase.storage.from('reference-images').getPublicUrl(data.path).data.publicUrl
-      } finally { setIsUploading(false) }
-    }
-    onGenerate(referenceUrl)
-  }
 
   const tabs = (tab: 'model' | 'floorplan', label: string) => <button onClick={() => setActiveTab(tab)} className={`flex-1 py-2 text-xs font-medium border-b-2 transition-colors ${activeTab === tab ? 'tab-active' : 'tab-inactive'}`}>{label}</button>
   return <div className="app-shell h-full flex flex-col">
@@ -65,13 +43,11 @@ export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imag
         <PropertyPhotosPanel api={api} projectId={projectId} headers={headers} photos={photos} onChange={onPhotosChange} />
         <VisualizationBriefPanel api={api} projectId={projectId} headers={headers} photos={photos} brief={brief} onConfirmed={onBriefConfirmed} />
       </>}
-      <VisualizationComparison sourceUrl={null} resultUrl={generatedImageUrl} prompt={imagePrompt} />
+      <VisualizationComparison sourceUrl={photos.find(photo => photo.id === brief?.source_image_id)?.signed_url ?? null} resultUrl={generatedImageUrl} prompt={imagePrompt} />
       {generatedImageUrl && <div className="surface rounded-xl overflow-hidden border border-subtle"><img src={generatedImageUrl} alt="Vizualizace" className="w-full" />{imagePrompt && <p className="p-3 leading-relaxed line-clamp-3 text-faint" style={{ fontSize: 11 }}>{imagePrompt}</p>}</div>}
       {imageError && <div className="error-box rounded-xl p-3 border" role="alert"><p className="text-[13px] leading-relaxed">{imageError}</p><p className="mt-1 text-[11px] opacity-80">Model záměru zůstává zachovaný. Můžete to zkusit znovu.</p></div>}
       <div className="surface rounded-xl p-3 space-y-2 border border-subtle">
-        {referencePreview && <div className="relative"><img src={referencePreview} alt="Inspirace" className="w-full h-28 object-cover rounded-lg" /><button onClick={() => { setReferenceFile(null); setReferencePreview(null) }} className="absolute top-1.5 right-1.5 rounded-full w-5 h-5 flex items-center justify-center text-xs surface-raised text-primary">×</button><span className="absolute bottom-1.5 left-2 text-xs text-primary surface-raised px-1.5 py-0.5 rounded">Inspirace</span></div>}
-        {onStartVisualization ? <><button onClick={onStartVisualization} disabled={busy || !brief} className="accent-button w-full flex items-center justify-center gap-2 py-[10px] rounded-lg text-[13px] font-medium disabled:opacity-50">{busy ? <><RefreshCw size={14} className="animate-spin" />Zpracovávám…</> : <><Image size={14} />Vytvořit variantu</>}</button><p className="text-xs text-center text-faint">Nejdříve nahrajte fotografii a potvrďte zadání. Cena ani retence poskytovatele nejsou v tomto prostředí aktivované.</p></> : <><div className="flex gap-2"><button onClick={() => void handleGenerate()} disabled={busy} className="accent-button flex-1 flex items-center justify-center gap-2 py-[10px] rounded-lg text-[13px] font-medium disabled:opacity-50">{busy ? <><RefreshCw size={14} className="animate-spin" />{isUploading ? 'Nahrávám…' : 'Generuji… (10–20 s)'}</> : <><Image size={14} />{generatedImageUrl ? 'Regenerovat' : 'Vygenerovat vizualizaci'}</>}</button><button onClick={() => fileInputRef.current?.click()} disabled={busy} className="header-action px-3 py-[10px] rounded-lg disabled:opacity-50" title="Nahrát referenční fotku"><Upload size={14} /></button></div><p className="text-xs text-center text-faint">Pro image-to-image nahrajte inspiraci → <button onClick={() => fileInputRef.current?.click()} className="accent-text hover:underline">vybrat fotku</button></p></>}
-        <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
+        {onStartVisualization ? <p className="text-xs text-center text-faint">Fotografický režim používá pouze soukromé podklady výše.</p> : <><button onClick={() => onGenerate()} disabled={busy} className="accent-button w-full flex items-center justify-center gap-2 py-[10px] rounded-lg text-[13px] font-medium disabled:opacity-50">{busy ? <><RefreshCw size={14} className="animate-spin" />Generuji… (10–20 s)</> : <><Image size={14} />{generatedImageUrl ? 'Regenerovat' : 'Vygenerovat vizualizaci'}</>}</button><p className="text-xs text-center text-faint">Textové generování modelu záměru</p></>}
       </div>
       <div className="flex shrink-0 border-b border-subtle">{tabs('model', 'Model záměru')}{tabs('floorplan', 'Půdorys')}</div>
       {activeTab === 'model' ? (Object.keys(model).length === 0 ? <p className="text-xs text-center mt-4 text-faint">Zahajte rozhovor…</p> : <div className="surface rounded-xl p-4 text-xs font-mono border border-subtle" style={{ lineHeight: 1.75 }}><JsonNode value={model} /></div>) : <div className="surface rounded-xl overflow-hidden border border-subtle"><FloorplanPanel svg={floorplanSvg} /></div>}

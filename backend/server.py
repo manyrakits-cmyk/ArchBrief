@@ -23,7 +23,7 @@ from archbrief_cli import AgentServiceError
 from floorplan import generate_floorplan_svg
 from pdf_generator import generate_pdf
 from supabase_client import get_supabase
-from project_images import ImageValidationError, normalize_image, store_image, list_images, delete_image
+from project_images import ImageValidationError, normalize_image, store_image, list_images, get_image, delete_image, MAX_BYTES
 from visualization_brief import create_brief
 from visualization_runs import GenerationBlocked, start_run, list_runs
 
@@ -243,7 +243,13 @@ def project_images_endpoint(project_id: str):
         upload = request.files.get("file")
         if not upload:
             return jsonify({"error": "file je povinný"}), 400
-        image = normalize_image(upload.read(), upload.mimetype)
+        declared_length = request.content_length or upload.content_length or 0
+        if declared_length > MAX_BYTES + 1024 * 1024:
+            return jsonify({"error": "Upload je příliš velký."}), 413
+        content = upload.stream.read(MAX_BYTES + 1)
+        if len(content) > MAX_BYTES:
+            return jsonify({"error": "Soubor musí mít nejvýše 10 MB."}), 413
+        image = normalize_image(content, upload.mimetype)
         row = store_image(sb, project_id, str(user.id), image,
                           request.form.get("view_type", "interior"), request.form.get("caption", ""))
         return jsonify(row), 201
@@ -269,6 +275,17 @@ def delete_project_image_endpoint(project_id: str, image_id: str):
     except Exception:
         app.logger.exception("project image deletion failed")
         return jsonify({"error": "Podklad se nepodařilo odstranit; stav lze bezpečně opakovat."}), 500
+
+
+@app.route("/api/projects/<project_id>/images/<image_id>", methods=["GET"])
+def get_project_image_endpoint(project_id: str, image_id: str):
+    user, auth_err = _require_auth()
+    if auth_err:
+        return jsonify({"error": auth_err[0]}), auth_err[1]
+    try:
+        return jsonify(get_image(get_supabase(), project_id, str(user.id), image_id))
+    except KeyError:
+        return jsonify({"error": "Podklad nenalezen"}), 404
 
 
 @app.route("/api/projects/<project_id>/visualization-briefs", methods=["GET", "POST"])

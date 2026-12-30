@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ImagePlus, Trash2 } from 'lucide-react'
 
-export interface PropertyPhoto { id: string; view_type: 'interior' | 'exterior'; caption?: string; width?: number; height?: number; }
+export interface PropertyPhoto { id: string; view_type: 'interior' | 'exterior'; caption?: string; width?: number; height?: number; signed_url?: string | null }
 interface Props { api: string; projectId: string; headers: () => Promise<Record<string, string>>; photos: PropertyPhoto[]; onChange: (photos: PropertyPhoto[]) => void }
 
 export default function PropertyPhotosPanel({ api, projectId, headers, photos, onChange }: Props) {
@@ -23,6 +23,7 @@ export default function PropertyPhotosPanel({ api, projectId, headers, photos, o
   async function remove(id: string) {
     const response = await fetch(`${api}/api/projects/${projectId}/images/${id}`, { method: 'DELETE', headers: await headers() })
     if (response.ok) onChange(photos.filter(photo => photo.id !== id))
+    else setError('Fotografii se nepodařilo odstranit; zkuste to znovu.')
   }
   return <section className="surface rounded-xl p-3 border border-subtle" aria-labelledby="property-photos-heading">
     <h3 id="property-photos-heading" className="text-sm font-semibold text-primary">Fotografie nemovitosti</h3>
