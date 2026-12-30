@@ -15,12 +15,18 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from image_generator import generate_image, image_seed
+from image_generator import generate_image_with_request, image_seed
+from image_generator import IMAGE_TO_IMAGE_MODEL
 from visualization_brief import brief_prompt
 
 
 class GenerationBlocked(RuntimeError):
     pass
+
+
+# Named adapter seam retained for isolated tests and deployments that inject
+# the external API boundary. It is not the legacy text-mode generate_image.
+generate_image = generate_image_with_request
 
 
 def _positive_int(name: str) -> int | None:
@@ -43,10 +49,14 @@ def _authorized_budget() -> bool:
         approved_cap = float(os.getenv("AB001_APPROVED_COST_USD", ""))
     except ValueError:
         return False
+    provider = os.getenv("AB001_APPROVED_PROVIDER", "").strip()
+    model = os.getenv("AB001_APPROVED_MODEL", "").strip()
+    adapter_matches_model = (
+        provider != "fal" or model == IMAGE_TO_IMAGE_MODEL
+    )
     return (enabled and cap > 0 and approved_cap > 0 and cap <= approved_cap
             and os.getenv("AB001_TEST_ADAPTER", "false").lower() == "true"
-            and bool(os.getenv("AB001_APPROVED_PROVIDER", "").strip())
-            and bool(os.getenv("AB001_APPROVED_MODEL", "").strip())
+            and bool(provider) and bool(model) and adapter_matches_model
             and _positive_int("AB001_APPROVED_RUN_LIMIT") is not None
             and _positive_int("AB001_APPROVED_DAILY_LIMIT") is not None)
 
@@ -119,14 +129,20 @@ def _finish(sb, run_id: str, patch: dict) -> dict:
 
 
 def _provider_result(prompt: str, source_url: str, seed: int, run_id: str) -> tuple[str, object]:
-    # The visualization adapter must return the real remote request id. The
-    # old string-returning/local fallback is intentionally not accepted: it
-    # cannot prove ownership of a remote request after a restart.
+    # The text-mode URL adapter is intentionally not used here. The dedicated
+    # adapter returns the provider's real request id; it never manufactures an
+    # id from the output URL.
     result = generate_image(prompt, source_url, seed)
     if not isinstance(result, dict) or not result.get("request_id"):
         raise RuntimeError("Provider nevrátil ověřený identifikátor požadavku")
+    provider = result.get("provider")
+    approved_provider = os.getenv("AB001_APPROVED_PROVIDER", "").strip()
+    if provider is not None and provider != approved_provider:
+        raise RuntimeError("Provider neodpovídá schválené konfiguraci")
     request_id = str(result["request_id"])
-    if not request_id.startswith(f"{os.getenv('AB001_APPROVED_PROVIDER', '')}:"):
+    # Legacy test adapters may namespace their id. Real providers return the
+    # provider-native id and identify themselves in the explicit field above.
+    if provider is None and not request_id.startswith(f"{approved_provider}:"):
         raise RuntimeError("Identifikátor neodpovídá schválenému adaptéru")
     output = result.get("output") or result.get("url")
     if output is None:
@@ -139,7 +155,7 @@ def _enforce_approved_limits(sb, project_id: str, next_cost: float) -> None:
     daily_limit = _positive_int("AB001_APPROVED_DAILY_LIMIT")
     if not run_limit or not daily_limit:
         raise GenerationBlocked("Chybí schválené běhové nebo denní limity.")
-    rows = sb.table("visualization_runs").select("created_at").eq("project_id", project_id).execute().data
+    rows = sb.table("visualization_runs").select("created_at,estimated_cost_usd,status").eq("project_id", project_id).execute().data
     today = datetime.now(timezone.utc).date().isoformat()
     if len(rows) >= min(run_limit, 10):
         raise ValueError("Projekt dosáhl schváleného limitu variant.")
@@ -150,6 +166,8 @@ def _enforce_approved_limits(sb, project_id: str, next_cost: float) -> None:
         approved_budget = float(os.getenv("AB001_APPROVED_BUDGET_USD", ""))
     except ValueError as exc:
         raise GenerationBlocked("Chybí schválený celkový rozpočet.") from exc
+    # Deleted rows remain in the accounting ledger: deleting a variant never
+    # refunds a provider charge.
     spent = sum(float(row.get("estimated_cost_usd") or 0) for row in rows)
     if approved_budget <= 0 or spent + next_cost > approved_budget:
         raise ValueError("Byl dosažen schválený rozpočet generování.")

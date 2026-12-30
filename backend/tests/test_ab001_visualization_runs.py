@@ -33,8 +33,11 @@ class Query:
     def __init__(self, sb, table):
         self.sb, self.table, self.filters, self.operation = sb, table, [], "select"
         self.payload = None
+        self.columns = None
 
-    def select(self, *_): return self
+    def select(self, columns="*"):
+        self.columns = columns
+        return self
     def eq(self, key, value): self.filters.append((key, value)); return self
     def neq(self, key, value): self.filters.append((f"!{key}", value)); return self
     def in_(self, key, value): self.filters.append((f"@{key}", value)); return self
@@ -54,9 +57,12 @@ class Query:
             item.setdefault("id", f"run-{len(rows) + 1}")
             rows.append(item)
             return Result([item])
-        selected = [r for r in rows if all((r.get(k[1:]) != v if k.startswith("!") else r.get(k[1:]) not in v if k.startswith("@") else r.get(k) == v) for k, v in self.filters)]
+        selected = [r for r in rows if all((r.get(k[1:]) != v if k.startswith("!") else r.get(k[1:]) in v if k.startswith("@") else r.get(k) == v) for k, v in self.filters)]
         if self.operation == "update":
             for row in selected: row.update(self.payload)
+        elif self.operation == "select" and self.columns not in (None, "*"):
+            fields = {field.strip() for field in self.columns.split(",")}
+            selected = [{key: row.get(key) for key in fields} for row in selected]
         return Result(selected)
 
 
@@ -98,6 +104,16 @@ def test_same_key_has_exactly_one_provider_call(approved):
     assert second["id"] == first["id"]
 
 
+def test_explicit_new_variant_after_success_requires_new_key(approved):
+    sb = SB()
+    with patch.object(runs, "generate_image", return_value={"request_id": "test:req-1", "output": b"jpeg"}) as provider:
+        first = runs.start_run(sb, "p", "a", "b", "variant-1")
+        assert first["status"] == "completed"
+        second = runs.start_run(sb, "p", "a", "b", "variant-2")
+    assert provider.call_count == 2
+    assert first["id"] != second["id"]
+
+
 def test_unknown_result_is_not_retried_or_charged_again(approved):
     sb = SB()
     with patch.object(runs, "generate_image", side_effect=TimeoutError) as provider:
@@ -118,6 +134,44 @@ def test_exhausted_limit_blocks_before_provider(approved):
     with patch.object(runs, "generate_image") as provider, pytest.raises(ValueError, match="limitu"):
         runs.start_run(sb, "p", "a", "b", "over-limit")
     provider.assert_not_called()
+
+
+def test_budget_projection_counts_estimated_cost_and_fake_honors_columns(approved):
+    sb = SB()
+    sb.rows["visualization_runs"] = [{
+        "project_id": "p", "status": "completed",
+        "created_at": "2026-12-30T00:00:00Z", "estimated_cost_usd": "0.10",
+    }]
+    with patch.object(runs, "generate_image") as provider, pytest.raises(ValueError, match="rozpočet"):
+        runs.start_run(sb, "p", "a", "b", "over-budget")
+    provider.assert_not_called()
+
+
+def test_real_adapter_seam_preserves_provider_request_id_without_network(approved, monkeypatch):
+    class Request:
+        request_id = "remote-request-7"
+
+        def get(self):
+            return {"images": [{"url": "https://provider.invalid/result.jpg"}]}
+
+    monkeypatch.setenv("AB001_APPROVED_PROVIDER", "fal")
+    monkeypatch.setenv("AB001_APPROVED_MODEL", "fal-ai/flux/dev/image-to-image")
+    sb = SB()
+    with patch("image_generator.fal_client.submit", return_value=Request()) as submit, \
+            patch.object(runs.urllib.request, "urlopen") as urlopen:
+        urlopen.return_value.__enter__.return_value.read.return_value = b"jpeg"
+        result = runs.start_run(sb, "p", "a", "b", "adapter-seam")
+    submit.assert_called_once()
+    assert result["provider_request_id"] == "remote-request-7"
+    urlopen.assert_called_once()
+
+
+def test_completed_run_is_immediately_visible_with_owner_signed_url(approved):
+    sb = SB()
+    with patch.object(runs, "generate_image", return_value={"request_id": "test:req-1", "output": b"jpeg"}):
+        created = runs.start_run(sb, "p", "a", "b", "signed-result")
+    visible = next(item for item in runs.list_runs(sb, "p", "a") if item["id"] == created["id"])
+    assert visible["result_url"] == f"https://mock/visualizations/{created['id']}/result.jpg"
 
 
 def test_storage_failure_is_recorded_without_second_provider_call(approved):

@@ -13,6 +13,7 @@ import type { PropertyPhoto } from './components/PropertyPhotosPanel'
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const LS_SESSION = 'archbrief_session_id'
 const LS_PROJECT_NAME = 'archbrief_project_name'
+const LS_AB001_KEY = 'archbrief_ab001_idempotency'
 const AB001_UI_ENABLED = import.meta.env.VITE_AB001_ENABLED === 'true'
 
 function safeGet(key: string): string | null {
@@ -25,6 +26,10 @@ function safeSet(key: string, value: string) {
 
 function safeRemove(key: string) {
   try { window.localStorage.removeItem(key) } catch { /* storage is optional */ }
+}
+
+function briefKey(projectId: string, briefId: string) {
+  return `${LS_AB001_KEY}:${projectId}:${briefId}`
 }
 
 export interface Message {
@@ -69,6 +74,7 @@ function AppContent() {
   const [visualizationRuns, setVisualizationRuns] = useState<VisualizationRun[]>([])
   const [selectedVisualizationRunId, setSelectedVisualizationRunId] = useState<string | null>(null)
   const visualizationLoadRef = useRef(0)
+  const projectLoadRef = useRef(0)
   const idempotencyKeyRef = useRef<string | null>(null)
 
   // Auth listener
@@ -118,6 +124,7 @@ function AppContent() {
     setVisualizationRuns([])
     setSelectedVisualizationRunId(null)
     visualizationLoadRef.current += 1
+    projectLoadRef.current += 1
     idempotencyKeyRef.current = null
     safeRemove(LS_SESSION)
     safeRemove(LS_PROJECT_NAME)
@@ -137,6 +144,7 @@ function AppContent() {
   async function handleNewProject(name = 'Nový projekt') {
     setIsLoading(true)
     resetChat()
+    const navigationId = projectLoadRef.current
     try {
       const headers = await authHeaders()
       const res = await fetch(`${API}/api/session/new`, {
@@ -151,6 +159,7 @@ function AppContent() {
         error?: string
       }
       if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`)
+      if (navigationId !== projectLoadRef.current) return
       setSessionId(data.session_id)
       setProjectId((data as Record<string, unknown>).project_id as string ?? null)
       setIntentModel(data.intent_model)
@@ -171,6 +180,7 @@ function AppContent() {
   async function handleOpenProject(sid: string, name?: string) {
     setIsLoading(true)
     resetChat()
+    const navigationId = projectLoadRef.current
     try {
       const headers = await authHeaders()
       const res = await fetch(`${API}/api/session/${sid}`, { headers })
@@ -180,6 +190,7 @@ function AppContent() {
         error?: string
       }
       if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`)
+      if (navigationId !== projectLoadRef.current) return
       const resolvedName = name ?? 'Nový projekt'
       setSessionId(sid)
       setIntentModel(data.intent_model)
@@ -239,6 +250,7 @@ function AppContent() {
 
   async function loadVisualizationData(pid: string) {
     const requestId = ++visualizationLoadRef.current
+    const projectRequestId = projectLoadRef.current
     try {
       const headers = await authHeaders()
       const [images, briefs, runs] = await Promise.all([
@@ -246,13 +258,24 @@ function AppContent() {
         fetch(`${API}/api/projects/${pid}/visualization-briefs`, { headers }).then(r => r.json()),
         fetch(`${API}/api/projects/${pid}/visualizations`, { headers }).then(r => r.json()),
       ])
-      if (requestId !== visualizationLoadRef.current) return
+      if (requestId !== visualizationLoadRef.current || projectRequestId !== projectLoadRef.current) return
       if (Array.isArray(images)) setPhotos(images as PropertyPhoto[])
-      if (Array.isArray(briefs)) setBrief(briefs[0] ?? null)
+      const loadedBrief = Array.isArray(briefs) ? (briefs[0] ?? null) as { id?: string } | null : null
+      if (Array.isArray(briefs)) setBrief(loadedBrief as typeof brief)
       if (Array.isArray(runs)) {
         const nextRuns = runs as VisualizationRun[]
         setVisualizationRuns(nextRuns)
         setSelectedVisualizationRunId(current => current && nextRuns.some(run => run.id === current) ? current : (nextRuns[0]?.id ?? null))
+        const active = nextRuns.find(run => (run.status === 'running' || run.status === 'unknown') && (run as VisualizationRun & { brief_id?: string }).brief_id === loadedBrief?.id) as (VisualizationRun & { idempotency_key?: string }) | undefined
+        if (active?.idempotency_key) {
+          idempotencyKeyRef.current = active.idempotency_key
+          safeSet(briefKey(pid, loadedBrief?.id ?? ''), active.idempotency_key)
+        } else if (loadedBrief?.id) {
+          // A completed/failed run is an explicit new-variant boundary. Do
+          // not accidentally replay its old key after a browser reload.
+          idempotencyKeyRef.current = null
+          safeRemove(briefKey(pid, loadedBrief.id))
+        }
       }
     } catch { /* AB-001 data is optional until migration is applied */ }
   }
@@ -261,7 +284,8 @@ function AppContent() {
     if (!projectId || !brief || isGenerating) return
     setIsGenerating(true); setImageError(null)
     try {
-      const idempotencyKey = idempotencyKeyRef.current ?? crypto.randomUUID()
+      const savedKey = safeGet(briefKey(projectId, brief.id))
+      const idempotencyKey = idempotencyKeyRef.current ?? savedKey ?? crypto.randomUUID()
       idempotencyKeyRef.current = idempotencyKey
       const res = await fetch(`${API}/api/projects/${projectId}/visualizations`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ brief_id: brief.id, idempotency_key: idempotencyKey }) })
       const data = await res.json() as { error?: string; status?: string; output_storage_key?: string }
@@ -269,13 +293,28 @@ function AppContent() {
       const next = data as VisualizationRun
       setVisualizationRuns(prev => [next, ...prev.filter(run => run.id !== next.id)])
       setSelectedVisualizationRunId(next.id ?? null)
-      if (next.status === 'failed') idempotencyKeyRef.current = null
+      if (next.status === 'completed' || next.status === 'failed') {
+        idempotencyKeyRef.current = null
+        safeRemove(briefKey(projectId, brief.id))
+      } else {
+        safeSet(briefKey(projectId, brief.id), idempotencyKey)
+      }
+      // The POST row is not the authority for result_url. Reload through the
+      // owner-checked list endpoint so the newly completed result is visible
+      // without a manual page refresh.
+      void loadVisualizationData(projectId)
     } catch (e) { setImageError(e instanceof Error ? e.message : 'Návrh se nepodařilo spustit.') } finally { setIsGenerating(false) }
   }
 
   useEffect(() => {
     idempotencyKeyRef.current = null
   }, [brief?.id, brief?.revision, projectId])
+
+  useEffect(() => {
+    if (!projectId || !AB001_UI_ENABLED) return
+    const timer = window.setInterval(() => { void loadVisualizationData(projectId) }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [projectId, brief?.id])
 
   // Odeslání zprávy v chatu
   async function sendMessage(text: string) {

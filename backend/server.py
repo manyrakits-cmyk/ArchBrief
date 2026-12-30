@@ -77,7 +77,11 @@ def chat():
         message = (data.get("message") or "").strip()
         if not session_id or not message:
             return jsonify({"error": "session_id a message jsou povinné"}), 400
-        result = process_message(session_id, message, str(user.id))
+        # The brief is only a client hint. process_message resolves its id and
+        # revision against the owned project before giving it to the agent.
+        result = process_message(
+            session_id, message, str(user.id), data.get("visualization_brief")
+        )
         return jsonify(result)
     except KeyError as exc:
         return jsonify({"error": str(exc)}), 404
@@ -314,7 +318,11 @@ def visualizations_endpoint(project_id: str):
         if request.method == "GET":
             return jsonify(list_runs(sb, project_id, str(user.id)))
         data = request.get_json(force=True) or {}
-        return jsonify(start_run(sb, project_id, str(user.id), str(data.get("brief_id") or ""), str(data.get("idempotency_key") or ""))), 202
+        run = start_run(sb, project_id, str(user.id), str(data.get("brief_id") or ""), str(data.get("idempotency_key") or ""))
+        # start_run persists the row first; list_runs is the single authorized
+        # serializer that can attach a short-lived private signed URL.
+        visible = next((item for item in list_runs(sb, project_id, str(user.id)) if item.get("id") == run.get("id")), run)
+        return jsonify(visible), 202
     except GenerationBlocked as exc:
         return jsonify({"error": str(exc), "code": "generation_not_authorized"}), 403
     except (ValueError, KeyError) as exc:

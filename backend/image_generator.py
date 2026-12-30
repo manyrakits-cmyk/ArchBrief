@@ -334,3 +334,39 @@ def generate_image(
         result = fal_client.run(TEXT_TO_IMAGE_MODEL, arguments=arguments)
 
     return result["images"][0]["url"]
+
+
+def generate_image_with_request(
+    prompt: str,
+    reference_image_url: str,
+    seed: int | None = None,
+) -> dict:
+    """Run the approved image-to-image model and retain its real request id.
+
+    This is deliberately separate from :func:`generate_image`: the original
+    text-mode contract returns only a temporary URL and must not change.  The
+    durable AB-001 state machine needs the provider's request object so an
+    interrupted worker can distinguish an unknown request from a failed one.
+    """
+    if not reference_image_url:
+        raise ValueError("AB-001 vyžaduje soukromý referenční podklad")
+    arguments: dict = {
+        "prompt": prompt,
+        "num_images": 1,
+        "guidance_scale": GUIDANCE_SCALE,
+        "num_inference_steps": INFERENCE_STEPS,
+        "image_url": reference_image_url,
+        "strength": 0.80,
+    }
+    if seed is not None:
+        arguments["seed"] = seed
+    request = fal_client.submit(IMAGE_TO_IMAGE_MODEL, arguments=arguments)
+    request_id = getattr(request, "request_id", None)
+    if not request_id:
+        raise RuntimeError("Provider nevrátil skutečný identifikátor požadavku")
+    result = request.get()
+    return {
+        "provider": "fal",
+        "request_id": str(request_id),
+        "output": result["images"][0]["url"],
+    }

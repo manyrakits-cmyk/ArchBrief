@@ -82,7 +82,38 @@ def create_session(user_id: str, project_name: str = "Nový projekt") -> dict:
     }
 
 
-def process_message(session_id: str, user_message: str, user_id: str | None = None) -> dict:
+def _canonical_visualization_context(sb, project_id: str, user_id: str, brief_hint: object) -> str | None:
+    """Resolve the UI brief to an owned, confirmed immutable DB revision."""
+    if brief_hint is None:
+        return None
+    if not isinstance(brief_hint, dict):
+        raise ValueError("visualization_brief musí být objekt")
+    brief_id = str(brief_hint.get("id") or "").strip()
+    if not brief_id:
+        raise ValueError("visualization_brief vyžaduje id")
+    rows = (sb.table("visualization_briefs").select("*").eq("id", brief_id)
+            .eq("project_id", project_id).execute().data)
+    if not rows or not rows[0].get("confirmed_at"):
+        raise KeyError("Fotografické zadání nenalezeno")
+    brief = rows[0]
+    # Never let a foreign or edited client snapshot become the prompt context.
+    expected = (brief.get("revision"), brief.get("source_image_id"), brief.get("view_type"))
+    supplied = (brief_hint.get("revision"), brief_hint.get("source_image_id"), brief_hint.get("view_type"))
+    if supplied != expected:
+        raise ValueError("Fotografické zadání se změnilo; potvrďte novou revizi.")
+    preserve = ", ".join(brief.get("preserve_requirements") or []) or "neuvedeno"
+    return (
+        "[Potvrzené fotografické zadání, revize {revision}] "
+        "podklad={source}; pohled={view}; změny={changes}; zachovat={preserve}. "
+        "Toto zadání je pouze kontext rozhovoru. Jakákoli změna fotografického "
+        "zadání vyžaduje novou revizi a nové potvrzení před spuštěním."
+    ).format(revision=brief["revision"], source=brief["source_image_id"],
+             view=brief["view_type"], changes=brief.get("change_requests", ""),
+             preserve=preserve)
+
+
+def process_message(session_id: str, user_message: str, user_id: str | None = None,
+                    visualization_brief: object = None) -> dict:
     """
     Zpracuje zprávu uživatele — načte session ze Supabase, zavolá agenta,
     uloží nový stav zpět.
@@ -105,8 +136,15 @@ def process_message(session_id: str, user_message: str, user_id: str | None = No
     model: dict = row["intent_model"]
     conversation: list = row["conversation"]
 
+    brief_context = _canonical_visualization_context(
+        sb, row["project_id"], user_id or "", visualization_brief
+    ) if visualization_brief is not None else None
+
     # 2. Přidat zprávu uživatele a zavolat agenta
-    request_conversation = conversation + [{"role": "user", "content": user_message}]
+    agent_message = user_message
+    if brief_context:
+        agent_message = f"{user_message}\n\n{brief_context}"
+    request_conversation = conversation + [{"role": "user", "content": agent_message}]
     response = call_agent(_client, request_conversation, model)
 
     # 3. Aplikovat patch

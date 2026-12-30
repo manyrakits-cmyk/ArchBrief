@@ -103,11 +103,19 @@ create trigger ab001_image_limit before insert or update of deletion_state on pr
 for each row when (new.deletion_state = 'active') execute function ab001_limit_project_images();
 
 create or replace function ab001_limit_visualization_runs() returns trigger language plpgsql as $$
+declare run_cap int; daily_cap int;
 begin
   perform pg_advisory_xact_lock(hashtextextended(new.project_id::text, 2));
+  select approved_run_limit, approved_daily_limit into run_cap, daily_cap from ab001_generation_policy where id = true;
+  if run_cap is null or daily_cap is null then raise exception 'AB001_POLICY_MISSING'; end if;
   if (select count(*) from visualization_runs where project_id = new.project_id
-      and id <> coalesce(new.id, '00000000-0000-0000-0000-000000000000'::uuid)) >= 10 then
+      and id <> coalesce(new.id, '00000000-0000-0000-0000-000000000000'::uuid)) >= run_cap then
     raise exception 'AB001_VARIANT_LIMIT';
+  end if;
+  if (select count(*) from visualization_runs where project_id = new.project_id
+      and created_at::date = current_date
+      and id <> coalesce(new.id, '00000000-0000-0000-0000-000000000000'::uuid)) >= daily_cap then
+    raise exception 'AB001_DAILY_LIMIT';
   end if;
   return new;
 end $$;
@@ -120,7 +128,8 @@ declare cap numeric;
 begin
   perform pg_advisory_xact_lock(hashtextextended(new.project_id::text, 3));
   select approved_budget_usd into cap from ab001_generation_policy where id = true;
-  if cap is not null and (select coalesce(sum(estimated_cost_usd), 0) from visualization_runs
+  if cap is null then raise exception 'AB001_POLICY_MISSING'; end if;
+  if (select coalesce(sum(estimated_cost_usd), 0) from visualization_runs
       where project_id = new.project_id and status <> 'deleted'
       and id <> coalesce(new.id, '00000000-0000-0000-0000-000000000000'::uuid)) + coalesce(new.estimated_cost_usd, 0) > cap then
     raise exception 'AB001_BUDGET_LIMIT';

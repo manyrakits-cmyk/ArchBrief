@@ -40,19 +40,30 @@ Před aktivací je nutná nezávislá bezpečnostní/DB oponentura, kontrola sku
 ## Opravné kolo: přesná hranice ověření
 
 Idempotentní opakování se vrací před spotřebovanými limity. Jen úspěšný atomický
-claim rezervace smí volat provider; legacy/local identifikátor se nepovažuje za
-důkaz vzdáleného požadavku. `unknown` se automaticky neopakuje. Každá rezervace
-nese `estimated_cost_usd`, provider a model; aplikace kontroluje součet proti
-`AB001_APPROVED_BUDGET_USD` a migrace připravuje databázový budget trigger s
-advisory lockem.
+claim rezervace smí volat provider; textový adaptér zůstává pouze pro původní
+režim. AB-001 používá `generate_image_with_request`, který přes `fal_client.submit`
+uchová skutečné provider-native request ID a model `fal-ai/flux/dev/image-to-image`.
+`unknown` se automaticky neopakuje. Každá rezervace nese `estimated_cost_usd`,
+provider a model; aplikace kontroluje součet proti rozpočtu a migrace vynucuje
+policy řádek, advisory lock, celkový i denní limit. Chybějící policy rezervaci
+zablokuje.
 
-Výsledky UI jsou autorizované signed URL na 300 sekund a pouze pro přesný klíč
-`visualizations/<run>/result.jpg`. Historie se obnovuje po reloadu/projektu,
-porovnání používá `visualization_runs.result_url`, nikoli textové generování.
+POST běhu po dokončení znovu použije owner-checked `list_runs`, takže nový
+výsledek dostane autorizovanou signed URL bez ručního reloadu. URL platí 300
+sekund a pouze pro přesný klíč `visualizations/<run>/result.jpg`; periodická
+obnova seznamu obnovuje stav běhu i expirované URL. Historie se obnovuje po
+reloadu/projektu a pozdní odpověď starého projektu se zahodí.
 Mazání variant je soft-delete se stavem `deleted`, timestampem a auditním
 uživatelem; běžící a neznámý běh nelze odstranit.
 
-Po opravném kole je lokálně ověřeno: backend 55 testů, frontend 29 testů,
-TypeScript/Vite build a `git diff --check`. Browser, živá DB/RLS/storage,
-skutečný provider a expirace URL v browseru zůstávají neověřené kvůli absenci
-schváleného živého prostředí a klíčů; migrace nebyla spuštěna.
+Chatový endpoint nyní předává brief do `process_message`, ale backend přijímá
+jen potvrzenou revizi nalezenou ve vlastním projektu; snapshot z klienta se
+nepovažuje za autoritu. Změna zadání je v agentním kontextu označena jako nutná
+nová revize a nové potvrzení.
+
+Po opravném kole je lokálně ověřeno: backend 61 testů, frontend 29 testů,
+TypeScript/Vite build, import serveru a `git diff --check`. Browser, živá
+DB/RLS/storage, skutečný provider a expirace URL v browseru zůstávají
+neověřené; provider seam je testován bez sítě přes mock na `fal_client.submit`,
+migrace nebyla spuštěna. Je nutná bezpečnostní/DB oponentura a samostatné
+schválení policy/ceny před jakoukoli aktivací.
