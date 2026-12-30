@@ -7,10 +7,23 @@ import ChatPanel from './components/ChatPanel'
 import ModelPanel from './components/ModelPanel'
 import ExportPage from './components/ExportPage'
 import { LogOut, ChevronLeft, Download } from 'lucide-react'
+import { ThemeProvider, ThemeToggle } from './theme'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const LS_SESSION = 'archbrief_session_id'
 const LS_PROJECT_NAME = 'archbrief_project_name'
+
+function safeGet(key: string): string | null {
+  try { return window.localStorage.getItem(key) } catch { return null }
+}
+
+function safeSet(key: string, value: string) {
+  try { window.localStorage.setItem(key, value) } catch { /* storage is optional */ }
+}
+
+function safeRemove(key: string) {
+  try { window.localStorage.removeItem(key) } catch { /* storage is optional */ }
+}
 
 export interface Message {
   role: 'user' | 'assistant'
@@ -22,6 +35,10 @@ export type IntentModel = Record<string, unknown>
 type View = 'auth' | 'projects' | 'chat' | 'export'
 
 export default function App() {
+  return <ThemeProvider><AppContent /></ThemeProvider>
+}
+
+function AppContent() {
   const [user, setUser] = useState<User | null>(null)
   const [authToken, setAuthToken] = useState<string>('')
   const [view, setView] = useState<View>('auth')
@@ -51,8 +68,8 @@ export default function App() {
       if (session) {
         setUser(session.user)
         setAuthToken(session.access_token)
-        const savedSid = localStorage.getItem(LS_SESSION)
-        const savedName = localStorage.getItem(LS_PROJECT_NAME) ?? 'Nový projekt'
+        const savedSid = safeGet(LS_SESSION)
+        const savedName = safeGet(LS_PROJECT_NAME) ?? 'Nový projekt'
         if (savedSid) {
           void handleOpenProject(savedSid, savedName)
         } else {
@@ -87,8 +104,8 @@ export default function App() {
     setImageError(null)
     setFloorplanSvg(null)
     setProjectId(null)
-    localStorage.removeItem(LS_SESSION)
-    localStorage.removeItem(LS_PROJECT_NAME)
+    safeRemove(LS_SESSION)
+    safeRemove(LS_PROJECT_NAME)
   }
 
   async function authHeaders() {
@@ -124,8 +141,8 @@ export default function App() {
       setIntentModel(data.intent_model)
       setMessages([{ role: 'assistant', content: data.assistant_message }])
       setProjectName(name)
-      localStorage.setItem(LS_SESSION, data.session_id)
-      localStorage.setItem(LS_PROJECT_NAME, name)
+      safeSet(LS_SESSION, data.session_id)
+      safeSet(LS_PROJECT_NAME, name)
       setView('chat')
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Chyba při vytváření projektu')
@@ -156,8 +173,8 @@ export default function App() {
       setImagePrompt((data as Record<string, unknown>).image_prompt as string ?? null)
       setFloorplanSvg((data as Record<string, unknown>).floorplan_svg as string ?? null)
       setProjectName(resolvedName)
-      localStorage.setItem(LS_SESSION, sid)
-      localStorage.setItem(LS_PROJECT_NAME, resolvedName)
+      safeSet(LS_SESSION, sid)
+      safeSet(LS_PROJECT_NAME, resolvedName)
       setView('chat')
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Chyba při načítání projektu')
@@ -267,49 +284,36 @@ export default function App() {
 
   // view === 'chat'
   return (
-    <div className="h-screen flex flex-col bg-[#0A0A0A]">
+    <div className="app-shell h-screen flex flex-col">
       {/* Header */}
       <header
-        className="bg-[#0A0A0A] px-5 flex items-center gap-3 shrink-0"
-        style={{ height: 52, borderBottom: '1px solid #1E1E1E' }}
+        className="app-shell px-5 flex items-center gap-3 shrink-0 border-b border-subtle flex-wrap"
+        style={{ minHeight: 52, paddingBlock: 8 }}
       >
         <button
           onClick={() => setView('projects')}
-          className="flex items-center gap-1 text-xs transition-colors duration-150"
-          style={{ color: '#666' }}
-          onMouseEnter={e => (e.currentTarget.style.color = '#999')}
-          onMouseLeave={e => (e.currentTarget.style.color = '#666')}
+          className="subtle-action flex items-center gap-1 text-xs transition-colors duration-150 shrink-0"
         >
           <ChevronLeft size={15} />
           Projekty
         </button>
-        <div className="w-px h-4" style={{ background: '#1E1E1E' }} />
-        <div className="flex items-center gap-2">
-          <div className="w-2 h-2 rounded-full bg-[#1D9E75]" />
-          <span className="font-medium text-[#E8E8E8]" style={{ fontSize: 13 }}>{projectName}</span>
+        <ThemeToggle />
+        <div className="hidden sm:block w-px h-4 divider" />
+        <div className="flex items-center gap-2 min-w-0 max-w-[min(34vw,20rem)]">
+          <div className="w-2 h-2 rounded-full accent-surface shrink-0" />
+          <span className="font-medium text-primary truncate" style={{ fontSize: 13 }}>{projectName}</span>
         </div>
         <button
           onClick={() => setView('export')}
-          className="flex items-center gap-1.5 transition-colors duration-150 rounded-md px-2.5 py-1.5"
-          style={{ fontSize: 12, color: '#888', border: '1px solid #2A2A2A' }}
-          onMouseEnter={e => {
-            ;(e.currentTarget as HTMLButtonElement).style.color = '#1D9E75'
-            ;(e.currentTarget as HTMLButtonElement).style.borderColor = '#1D9E75'
-          }}
-          onMouseLeave={e => {
-            ;(e.currentTarget as HTMLButtonElement).style.color = '#888'
-            ;(e.currentTarget as HTMLButtonElement).style.borderColor = '#2A2A2A'
-          }}
+          className="header-action flex items-center gap-1.5 transition-colors duration-150 rounded-md px-2.5 py-1.5 border"
+          style={{ fontSize: 12 }}
         >
           <Download size={12} />
           Exportovat
         </button>
         <button
           onClick={() => supabase.auth.signOut()}
-          className="ml-auto flex items-center gap-1.5 text-xs transition-colors duration-150"
-          style={{ color: '#666' }}
-          onMouseEnter={e => (e.currentTarget.style.color = '#999')}
-          onMouseLeave={e => (e.currentTarget.style.color = '#666')}
+          className="ml-auto subtle-action flex items-center gap-1.5 text-xs transition-colors duration-150 shrink-0"
         >
           <LogOut size={13} />
           Odhlásit
@@ -318,7 +322,7 @@ export default function App() {
 
       {/* Panels */}
       <div className="flex flex-1 overflow-hidden">
-        <div className="w-[60%]" style={{ borderRight: '1px solid #141414' }}>
+        <div className="w-[60%] border-r border-subtle">
           <ChatPanel messages={messages} onSend={sendMessage} isLoading={isLoading} />
         </div>
         <div className="w-[40%]">

@@ -7,8 +7,7 @@ export default function FloorplanPanel({ svg }: Props) {
     return (
       <div className="flex flex-col items-center justify-center h-40 text-center px-4">
         <div
-          className="w-10 h-10 rounded-full flex items-center justify-center mb-3"
-          style={{ background: '#161616' }}
+          className="surface-raised w-10 h-10 rounded-full flex items-center justify-center mb-3"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -16,7 +15,8 @@ export default function FloorplanPanel({ svg }: Props) {
             height="20"
             viewBox="0 0 24 24"
             fill="none"
-            stroke="#555"
+            stroke="currentColor"
+            className="text-muted"
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -25,7 +25,7 @@ export default function FloorplanPanel({ svg }: Props) {
             <path d="M3 9h18M9 21V9" />
           </svg>
         </div>
-        <p className="text-xs text-[#555] leading-relaxed">
+        <p className="text-xs text-muted leading-relaxed">
           Půdorys se zobrazí jakmile<br />popíšete místnosti
         </p>
       </div>
