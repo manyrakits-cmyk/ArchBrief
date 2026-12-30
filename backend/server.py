@@ -25,7 +25,7 @@ from pdf_generator import generate_pdf
 from supabase_client import get_supabase
 from project_images import ImageValidationError, normalize_image, store_image, list_images, get_image, delete_image, MAX_BYTES
 from visualization_brief import create_brief
-from visualization_runs import GenerationBlocked, start_run, list_runs
+from visualization_runs import GenerationBlocked, start_run, list_runs, delete_run
 
 app = Flask(__name__)
 CORS(app)
@@ -317,6 +317,18 @@ def visualizations_endpoint(project_id: str):
         return jsonify(start_run(sb, project_id, str(user.id), str(data.get("brief_id") or ""), str(data.get("idempotency_key") or ""))), 202
     except GenerationBlocked as exc:
         return jsonify({"error": str(exc), "code": "generation_not_authorized"}), 403
+    except (ValueError, KeyError) as exc:
+        return jsonify({"error": str(exc)}), 400 if isinstance(exc, ValueError) else 404
+
+
+@app.route("/api/projects/<project_id>/visualizations/<run_id>", methods=["DELETE"])
+def delete_visualization_endpoint(project_id: str, run_id: str):
+    user, auth_err = _require_auth()
+    if auth_err:
+        return jsonify({"error": auth_err[0]}), auth_err[1]
+    try:
+        delete_run(get_supabase(), project_id, str(user.id), run_id)
+        return jsonify({"ok": True})
     except (ValueError, KeyError) as exc:
         return jsonify({"error": str(exc)}), 400 if isinstance(exc, ValueError) else 404
 

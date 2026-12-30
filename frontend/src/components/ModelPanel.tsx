@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Image, RefreshCw } from 'lucide-react'
+import { Image, RefreshCw, Trash2 } from 'lucide-react'
 import type { IntentModel } from '../App'
 import FloorplanPanel from './FloorplanPanel'
 import PropertyPhotosPanel, { type PropertyPhoto } from './PropertyPhotosPanel'
@@ -14,6 +14,8 @@ interface Props {
   photos?: PropertyPhoto[]; brief?: { id: string; revision: number; source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] } | null
   onPhotosChange?: (photos: PropertyPhoto[]) => void; onBriefConfirmed?: (brief: { id: string; revision: number; source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] }) => void
   onStartVisualization?: () => void
+  visualizationRuns?: { id: string; status: string; result_url?: string | null; prompt_snapshot?: string | null }[]
+  selectedVisualizationRunId?: string | null; onSelectVisualizationRun?: (id: string) => void; onDeleteVisualization?: (id: string) => void
 }
 
 function JsonNode({ value, depth = 0 }: { value: unknown; depth?: number }) {
@@ -30,10 +32,11 @@ function JsonNode({ value, depth = 0 }: { value: unknown; depth?: number }) {
   return <div className={`space-y-0.5 ${depth > 0 ? 'ml-3 pl-2 mt-0.5 code-divider border-l' : ''}`}>{entries.map(([key, val]) => <div key={key} className="flex flex-wrap gap-x-1.5 items-start"><span className="code-key font-semibold shrink-0">{key}</span><span className="code-muted shrink-0">:</span><div className="min-w-0"><JsonNode value={val} depth={depth + 1} /></div></div>)}</div>
 }
 
-export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imageError, isGenerating, onGenerate, floorplanSvg, api, projectId, headers, photos = [], brief = null, onPhotosChange, onBriefConfirmed, onStartVisualization }: Props) {
+export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imageError, isGenerating, onGenerate, floorplanSvg, api, projectId, headers, photos = [], brief = null, onPhotosChange, onBriefConfirmed, onStartVisualization, visualizationRuns = [], selectedVisualizationRunId, onSelectVisualizationRun, onDeleteVisualization }: Props) {
   const [isUploading, setIsUploading] = useState(false)
   const [activeTab, setActiveTab] = useState<'model' | 'floorplan'>('model')
   const busy = isGenerating || isUploading
+  const selectedRun = visualizationRuns.find(run => run.id === selectedVisualizationRunId) ?? visualizationRuns[0] ?? null
 
   const tabs = (tab: 'model' | 'floorplan', label: string) => <button onClick={() => setActiveTab(tab)} className={`flex-1 py-2 text-xs font-medium border-b-2 transition-colors ${activeTab === tab ? 'tab-active' : 'tab-inactive'}`}>{label}</button>
   return <div className="app-shell h-full flex flex-col">
@@ -43,11 +46,12 @@ export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imag
         <PropertyPhotosPanel api={api} projectId={projectId} headers={headers} photos={photos} onChange={onPhotosChange} />
         <VisualizationBriefPanel api={api} projectId={projectId} headers={headers} photos={photos} brief={brief} onConfirmed={onBriefConfirmed} />
       </>}
-      <VisualizationComparison sourceUrl={photos.find(photo => photo.id === brief?.source_image_id)?.signed_url ?? null} resultUrl={generatedImageUrl} prompt={imagePrompt} />
+      <VisualizationComparison sourceUrl={photos.find(photo => photo.id === brief?.source_image_id)?.signed_url ?? null} resultUrl={selectedRun?.result_url ?? null} prompt={selectedRun?.prompt_snapshot ?? null} />
       {generatedImageUrl && <div className="surface rounded-xl overflow-hidden border border-subtle"><img src={generatedImageUrl} alt="Vizualizace" className="w-full" />{imagePrompt && <p className="p-3 leading-relaxed line-clamp-3 text-faint" style={{ fontSize: 11 }}>{imagePrompt}</p>}</div>}
+      {visualizationRuns.length > 0 && <section className="surface rounded-xl p-3 border border-subtle" aria-label="Historie vizualizací"><div className="flex items-center justify-between mb-2"><h3 className="text-xs font-semibold text-primary">Historie fotografických návrhů</h3><span className="text-[11px] text-faint">{visualizationRuns.length} variant</span></div>{visualizationRuns.map(run => <div key={run.id} className="flex items-center gap-2 rounded px-2 py-1"><button type="button" className="text-left flex-1 text-xs text-secondary" onClick={() => onSelectVisualizationRun?.(run.id)}>{run.status === 'completed' ? 'Hotovo' : run.status === 'running' ? 'Probíhá…' : run.status === 'unknown' ? 'Neznámý výsledek' : 'Selhalo'} · {run.id.slice(0, 8)}</button>{onDeleteVisualization && run.status !== 'running' && run.status !== 'unknown' && <button type="button" aria-label="Bezpečně odstranit variantu" className="text-faint hover:text-primary" onClick={() => onDeleteVisualization(run.id)}><Trash2 size={14} /></button>}</div>)}</section>}
       {imageError && <div className="error-box rounded-xl p-3 border" role="alert"><p className="text-[13px] leading-relaxed">{imageError}</p><p className="mt-1 text-[11px] opacity-80">Model záměru zůstává zachovaný. Můžete to zkusit znovu.</p></div>}
       <div className="surface rounded-xl p-3 space-y-2 border border-subtle">
-        {onStartVisualization ? <p className="text-xs text-center text-faint">Fotografický režim používá pouze soukromé podklady výše.</p> : <><button onClick={() => onGenerate()} disabled={busy} className="accent-button w-full flex items-center justify-center gap-2 py-[10px] rounded-lg text-[13px] font-medium disabled:opacity-50">{busy ? <><RefreshCw size={14} className="animate-spin" />Generuji… (10–20 s)</> : <><Image size={14} />{generatedImageUrl ? 'Regenerovat' : 'Vygenerovat vizualizaci'}</>}</button><p className="text-xs text-center text-faint">Textové generování modelu záměru</p></>}
+        {onStartVisualization ? <><button type="button" onClick={onStartVisualization} disabled={busy || !brief || visualizationRuns.some(run => run.status === 'running')} className="accent-button w-full flex items-center justify-center gap-2 py-[10px] rounded-lg text-[13px] font-medium disabled:opacity-50">{isGenerating ? <><RefreshCw size={14} className="animate-spin" />Spouštím fotografický běh…</> : <><Image size={14} />Spustit potvrzenou vizualizaci</>}</button><p className="text-xs text-center text-faint">Pouze po potvrzení briefu; výsledek se uloží do historie.</p></> : <><button onClick={() => onGenerate()} disabled={busy} className="accent-button w-full flex items-center justify-center gap-2 py-[10px] rounded-lg text-[13px] font-medium disabled:opacity-50">{busy ? <><RefreshCw size={14} className="animate-spin" />Generuji… (10–20 s)</> : <><Image size={14} />{generatedImageUrl ? 'Regenerovat' : 'Vygenerovat vizualizaci'}</>}</button><p className="text-xs text-center text-faint">Textové generování modelu záměru</p></>}
       </div>
       <div className="flex shrink-0 border-b border-subtle">{tabs('model', 'Model záměru')}{tabs('floorplan', 'Půdorys')}</div>
       {activeTab === 'model' ? (Object.keys(model).length === 0 ? <p className="text-xs text-center mt-4 text-faint">Zahajte rozhovor…</p> : <div className="surface rounded-xl p-4 text-xs font-mono border border-subtle" style={{ lineHeight: 1.75 }}><JsonNode value={model} /></div>) : <div className="surface rounded-xl overflow-hidden border border-subtle"><FloorplanPanel svg={floorplanSvg} /></div>}

@@ -65,7 +65,9 @@ function AppContent() {
   const [projectId, setProjectId] = useState<string | null>(null)
   const [photos, setPhotos] = useState<PropertyPhoto[]>([])
   const [brief, setBrief] = useState<{ id: string; revision: number; source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] } | null>(null)
-  const [visualizationRun, setVisualizationRun] = useState<{ status: string; output_storage_key?: string } | null>(null)
+  type VisualizationRun = { id: string; status: string; output_storage_key?: string; result_url?: string | null; prompt_snapshot?: string | null; error_code?: string | null }
+  const [visualizationRuns, setVisualizationRuns] = useState<VisualizationRun[]>([])
+  const [selectedVisualizationRunId, setSelectedVisualizationRunId] = useState<string | null>(null)
   const visualizationLoadRef = useRef(0)
   const idempotencyKeyRef = useRef<string | null>(null)
 
@@ -113,7 +115,8 @@ function AppContent() {
     setProjectId(null)
     setPhotos([])
     setBrief(null)
-    setVisualizationRun(null)
+    setVisualizationRuns([])
+    setSelectedVisualizationRunId(null)
     visualizationLoadRef.current += 1
     idempotencyKeyRef.current = null
     safeRemove(LS_SESSION)
@@ -246,7 +249,11 @@ function AppContent() {
       if (requestId !== visualizationLoadRef.current) return
       if (Array.isArray(images)) setPhotos(images as PropertyPhoto[])
       if (Array.isArray(briefs)) setBrief(briefs[0] ?? null)
-      if (Array.isArray(runs)) setVisualizationRun(runs[0] ?? null)
+      if (Array.isArray(runs)) {
+        const nextRuns = runs as VisualizationRun[]
+        setVisualizationRuns(nextRuns)
+        setSelectedVisualizationRunId(current => current && nextRuns.some(run => run.id === current) ? current : (nextRuns[0]?.id ?? null))
+      }
     } catch { /* AB-001 data is optional until migration is applied */ }
   }
 
@@ -259,9 +266,16 @@ function AppContent() {
       const res = await fetch(`${API}/api/projects/${projectId}/visualizations`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ brief_id: brief.id, idempotency_key: idempotencyKey }) })
       const data = await res.json() as { error?: string; status?: string; output_storage_key?: string }
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
-      setVisualizationRun({ status: data.status ?? 'unknown', output_storage_key: data.output_storage_key })
+      const next = data as VisualizationRun
+      setVisualizationRuns(prev => [next, ...prev.filter(run => run.id !== next.id)])
+      setSelectedVisualizationRunId(next.id ?? null)
+      if (next.status === 'failed') idempotencyKeyRef.current = null
     } catch (e) { setImageError(e instanceof Error ? e.message : 'Návrh se nepodařilo spustit.') } finally { setIsGenerating(false) }
   }
+
+  useEffect(() => {
+    idempotencyKeyRef.current = null
+  }, [brief?.id, brief?.revision, projectId])
 
   // Odeslání zprávy v chatu
   async function sendMessage(text: string) {
@@ -275,7 +289,11 @@ function AppContent() {
       const res = await fetch(`${API}/api/chat`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ session_id: sessionId, message: text }),
+        body: JSON.stringify({ session_id: sessionId, message: text, visualization_brief: brief ? {
+          id: brief.id, revision: brief.revision, source_image_id: brief.source_image_id,
+          view_type: brief.view_type, change_requests: brief.change_requests,
+          preserve_requirements: brief.preserve_requirements,
+        } : null }),
       })
       const data = await res.json() as {
         assistant_message?: string
@@ -291,6 +309,22 @@ function AppContent() {
       setMessages(prev => [...prev, { role: 'assistant', content: `⚠️ Chyba: ${msg}` }])
     } finally {
       setIsLoading(false)
+    }
+  }
+
+  async function deleteVisualization(runId: string) {
+    if (!projectId) return
+    try {
+      const res = await fetch(`${API}/api/projects/${projectId}/visualizations/${runId}`, { method: 'DELETE', headers: await authHeaders() })
+      const data = await res.json() as { error?: string }
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+      setVisualizationRuns(prev => {
+        const next = prev.filter(run => run.id !== runId)
+        setSelectedVisualizationRunId(current => current === runId ? (next[0]?.id ?? null) : current)
+        return next
+      })
+    } catch (e) {
+      setImageError(e instanceof Error ? e.message : 'Variantu se nepodařilo bezpečně odstranit.')
     }
   }
 
@@ -377,6 +411,10 @@ function AppContent() {
             isGenerating={isGenerating}
             onGenerate={generateImage}
             floorplanSvg={floorplanSvg}
+            visualizationRuns={visualizationRuns}
+            selectedVisualizationRunId={selectedVisualizationRunId}
+            onSelectVisualizationRun={setSelectedVisualizationRunId}
+            onDeleteVisualization={deleteVisualization}
             {...(AB001_UI_ENABLED ? { api: API, projectId, headers: authHeaders, photos, brief, onPhotosChange: setPhotos, onBriefConfirmed: setBrief, onStartVisualization: () => void startVisualization() } : {})}
           />
         </div>
