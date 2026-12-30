@@ -82,7 +82,7 @@ def create_session(user_id: str, project_name: str = "Nový projekt") -> dict:
     }
 
 
-def process_message(session_id: str, user_message: str) -> dict:
+def process_message(session_id: str, user_message: str, user_id: str | None = None) -> dict:
     """
     Zpracuje zprávu uživatele — načte session ze Supabase, zavolá agenta,
     uloží nový stav zpět.
@@ -98,6 +98,10 @@ def process_message(session_id: str, user_message: str) -> dict:
         raise KeyError(f"Session '{session_id}' nenalezena")
 
     row = result.data[0]
+    if user_id is not None:
+        owner = sb.table("projects").select("id").eq("id", row["project_id"]).eq("user_id", user_id).execute()
+        if not owner.data:
+            raise KeyError("Session nenalezena")
     model: dict = row["intent_model"]
     conversation: list = row["conversation"]
 
@@ -173,7 +177,7 @@ def rename_project(project_id: str, name: str) -> None:
     }).eq("id", project_id).execute()
 
 
-def generate_and_save_image(session_id: str, reference_image_url: str | None = None) -> dict:
+def generate_and_save_image(session_id: str, reference_image_url: str | None = None, user_id: str | None = None) -> dict:
     """
     Sestaví prompt z intent_model, vygeneruje obrázek přes fal.ai a uloží do Supabase.
 
@@ -183,11 +187,15 @@ def generate_and_save_image(session_id: str, reference_image_url: str | None = N
     sb = get_supabase()
 
     # 1. Načíst intent_model ze session
-    result = sb.table("sessions").select("intent_model").eq("id", session_id).execute()
+    result = sb.table("sessions").select("intent_model,project_id").eq("id", session_id).execute()
     if not result.data:
         raise KeyError(f"Session '{session_id}' nenalezena")
 
     intent_model = result.data[0]["intent_model"]
+    if user_id is not None:
+        owner = sb.table("projects").select("id").eq("id", result.data[0]["project_id"]).eq("user_id", user_id).execute()
+        if not owner.data:
+            raise KeyError("Session nenalezena")
 
     # 2. Sestavit prompt a vygenerovat obrázek
     prompt = build_image_prompt(intent_model)
@@ -203,7 +211,7 @@ def generate_and_save_image(session_id: str, reference_image_url: str | None = N
     return {"image_url": image_url, "prompt_used": prompt}
 
 
-def get_session(session_id: str) -> dict:
+def get_session(session_id: str, user_id: str | None = None) -> dict:
     """
     Načte session ze Supabase a extrahuje čitelnou historii konverzace.
 
@@ -216,6 +224,10 @@ def get_session(session_id: str) -> dict:
         raise KeyError(f"Session '{session_id}' nenalezena")
 
     row = result.data[0]
+    if user_id is not None:
+        owner = sb.table("projects").select("id").eq("id", row["project_id"]).eq("user_id", user_id).execute()
+        if not owner.data:
+            raise KeyError("Session nenalezena")
 
     # Extrahovat čitelné zprávy z konverzace (přeskočit init trigger)
     messages = []

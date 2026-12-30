@@ -8,6 +8,7 @@ import ModelPanel from './components/ModelPanel'
 import ExportPage from './components/ExportPage'
 import { LogOut, ChevronLeft, Download } from 'lucide-react'
 import { ThemeProvider, ThemeToggle } from './theme'
+import type { PropertyPhoto } from './components/PropertyPhotosPanel'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const LS_SESSION = 'archbrief_session_id'
@@ -61,6 +62,8 @@ function AppContent() {
 
   // Export state
   const [projectId, setProjectId] = useState<string | null>(null)
+  const [photos, setPhotos] = useState<PropertyPhoto[]>([])
+  const [brief, setBrief] = useState<{ id: string; revision: number; source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] } | null>(null)
 
   // Auth listener
   useEffect(() => {
@@ -104,6 +107,8 @@ function AppContent() {
     setImageError(null)
     setFloorplanSvg(null)
     setProjectId(null)
+    setPhotos([])
+    setBrief(null)
     safeRemove(LS_SESSION)
     safeRemove(LS_PROJECT_NAME)
   }
@@ -144,6 +149,7 @@ function AppContent() {
       safeSet(LS_SESSION, data.session_id)
       safeSet(LS_PROJECT_NAME, name)
       setView('chat')
+      if ((data as Record<string, unknown>).project_id) void loadVisualizationData((data as Record<string, unknown>).project_id as string)
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Chyba při vytváření projektu')
     } finally {
@@ -176,6 +182,7 @@ function AppContent() {
       safeSet(LS_SESSION, sid)
       safeSet(LS_PROJECT_NAME, resolvedName)
       setView('chat')
+      if ((data as Record<string, unknown>).project_id) void loadVisualizationData((data as Record<string, unknown>).project_id as string)
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Chyba při načítání projektu')
     } finally {
@@ -218,6 +225,28 @@ function AppContent() {
       const data = await res.json() as { svg?: string; error?: string }
       if (res.ok && !data.error && data.svg) setFloorplanSvg(data.svg)
     } catch { /* non-fatal */ }
+  }
+
+  async function loadVisualizationData(pid: string) {
+    try {
+      const headers = await authHeaders()
+      const [images, briefs] = await Promise.all([
+        fetch(`${API}/api/projects/${pid}/images`, { headers }).then(r => r.json()),
+        fetch(`${API}/api/projects/${pid}/visualization-briefs`, { headers }).then(r => r.json()),
+      ])
+      if (Array.isArray(images)) setPhotos(images as PropertyPhoto[])
+      if (Array.isArray(briefs) && briefs[0]) setBrief(briefs[0])
+    } catch { /* AB-001 data is optional until migration is applied */ }
+  }
+
+  async function startVisualization() {
+    if (!projectId || !brief || isGenerating) return
+    setIsGenerating(true); setImageError(null)
+    try {
+      const res = await fetch(`${API}/api/projects/${projectId}/visualizations`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ brief_id: brief.id, idempotency_key: crypto.randomUUID() }) })
+      const data = await res.json() as { error?: string }
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+    } catch (e) { setImageError(e instanceof Error ? e.message : 'Návrh se nepodařilo spustit.') } finally { setIsGenerating(false) }
   }
 
   // Odeslání zprávy v chatu
@@ -334,6 +363,14 @@ function AppContent() {
             isGenerating={isGenerating}
             onGenerate={generateImage}
             floorplanSvg={floorplanSvg}
+            api={API}
+            projectId={projectId}
+            headers={authHeaders}
+            photos={photos}
+            brief={brief}
+            onPhotosChange={setPhotos}
+            onBriefConfirmed={setBrief}
+            onStartVisualization={() => void startVisualization()}
           />
         </div>
       </div>
