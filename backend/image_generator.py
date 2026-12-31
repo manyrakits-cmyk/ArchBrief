@@ -350,6 +350,30 @@ def generate_image_with_request(
     """
     if not reference_image_url:
         raise ValueError("AB-001 vyžaduje soukromý referenční podklad")
+    request = submit_image_request(prompt, reference_image_url, seed)
+    request_id = getattr(request, "request_id", None)
+    if not request_id:
+        raise RuntimeError("Provider nevrátil skutečný identifikátor požadavku")
+    result = resolve_image_request(request)
+    return {
+        "provider": "fal",
+        "request_id": str(request_id),
+        "output": result["images"][0]["url"],
+    }
+
+
+def submit_image_request(
+    prompt: str,
+    reference_image_url: str,
+    seed: int | None = None,
+) -> object:
+    """Submit the paid request and return the provider handle immediately.
+
+    Keeping submission and polling separate lets the durable run state store
+    the provider-native request ID before a slow/failed ``get()`` call.
+    """
+    if not reference_image_url:
+        raise ValueError("AB-001 vyžaduje soukromý referenční podklad")
     arguments: dict = {
         "prompt": prompt,
         "num_images": 1,
@@ -360,13 +384,10 @@ def generate_image_with_request(
     }
     if seed is not None:
         arguments["seed"] = seed
-    request = fal_client.submit(IMAGE_TO_IMAGE_MODEL, arguments=arguments)
-    request_id = getattr(request, "request_id", None)
-    if not request_id:
-        raise RuntimeError("Provider nevrátil skutečný identifikátor požadavku")
-    result = request.get()
-    return {
-        "provider": "fal",
-        "request_id": str(request_id),
-        "output": result["images"][0]["url"],
-    }
+    return fal_client.submit(IMAGE_TO_IMAGE_MODEL, arguments=arguments)
+
+
+def resolve_image_request(request: object) -> dict:
+    """Wait for a previously submitted request at the external boundary."""
+    result = request.get()  # type: ignore[attr-defined]
+    return result

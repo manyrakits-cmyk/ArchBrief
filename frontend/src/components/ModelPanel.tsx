@@ -12,6 +12,7 @@ interface Props {
   floorplanSvg: string | null
   api?: string; projectId?: string | null; headers?: () => Promise<Record<string, string>>
   photos?: PropertyPhoto[]; brief?: { id: string; revision: number; source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] } | null
+  briefDraft?: { source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] } | null
   onPhotosChange?: (photos: PropertyPhoto[]) => void; onBriefConfirmed?: (brief: { id: string; revision: number; source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] }) => void
   onStartVisualization?: () => void
   visualizationRuns?: { id: string; status: string; result_url?: string | null; prompt_snapshot?: string | null }[]
@@ -32,7 +33,7 @@ function JsonNode({ value, depth = 0 }: { value: unknown; depth?: number }) {
   return <div className={`space-y-0.5 ${depth > 0 ? 'ml-3 pl-2 mt-0.5 code-divider border-l' : ''}`}>{entries.map(([key, val]) => <div key={key} className="flex flex-wrap gap-x-1.5 items-start"><span className="code-key font-semibold shrink-0">{key}</span><span className="code-muted shrink-0">:</span><div className="min-w-0"><JsonNode value={val} depth={depth + 1} /></div></div>)}</div>
 }
 
-export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imageError, isGenerating, onGenerate, floorplanSvg, api, projectId, headers, photos = [], brief = null, onPhotosChange, onBriefConfirmed, onStartVisualization, visualizationRuns = [], selectedVisualizationRunId, onSelectVisualizationRun, onDeleteVisualization }: Props) {
+export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imageError, isGenerating, onGenerate, floorplanSvg, api, projectId, headers, photos = [], brief = null, briefDraft = null, onPhotosChange, onBriefConfirmed, onStartVisualization, visualizationRuns = [], selectedVisualizationRunId, onSelectVisualizationRun, onDeleteVisualization }: Props) {
   const [isUploading, setIsUploading] = useState(false)
   const [activeTab, setActiveTab] = useState<'model' | 'floorplan'>('model')
   const busy = isGenerating || isUploading
@@ -44,7 +45,7 @@ export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imag
     <div className="flex-1 overflow-y-auto p-4 space-y-3">
       {api && projectId && headers && onPhotosChange && onBriefConfirmed && <>
         <PropertyPhotosPanel api={api} projectId={projectId} headers={headers} photos={photos} onChange={onPhotosChange} />
-        <VisualizationBriefPanel api={api} projectId={projectId} headers={headers} photos={photos} brief={brief} onConfirmed={onBriefConfirmed} />
+        <VisualizationBriefPanel api={api} projectId={projectId} headers={headers} photos={photos} brief={brief} draft={briefDraft} onConfirmed={onBriefConfirmed} />
       </>}
       <VisualizationComparison sourceUrl={photos.find(photo => photo.id === brief?.source_image_id)?.signed_url ?? null} resultUrl={selectedRun?.result_url ?? null} prompt={selectedRun?.prompt_snapshot ?? null} />
       {generatedImageUrl && <div className="surface rounded-xl overflow-hidden border border-subtle"><img src={generatedImageUrl} alt="Vizualizace" className="w-full" />{imagePrompt && <p className="p-3 leading-relaxed line-clamp-3 text-faint" style={{ fontSize: 11 }}>{imagePrompt}</p>}</div>}

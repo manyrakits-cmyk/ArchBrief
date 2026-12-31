@@ -6,8 +6,9 @@ Tento dokument popisuje stav k lokálnímu opravnému kolu. Nejde o potvrzení �
 
 - `project_images.py` ověřuje skutečný JPEG/PNG/WebP formát, odmítá animaci, drží limit čtení na 10 MB, dekóduje EXIF orientaci a ukládá normalizovaný JPEG. Vlastnictví se kontroluje před list/detail/smazáním; signed URL se vytváří až po autorizaci.
 - `visualization_brief.py` vytváří neměnné revize, validuje povolený pohled a zahrnuje omezení do promptu.
-- `visualization_runs.py` ověřuje aktivní podklad, ukládá prompt/source/revizi/idempotency key, volá pouze existující provider adaptér po explicitní konfiguraci, ukládá provider request ID a výsledek do soukromého storage. Stav je `running`, `completed`, `failed` nebo `unknown`; retry stejného klíče vrací existující řádek.
-- `migrations/ab001_visualizations.sql` obsahuje RLS politiky pro nové tabulky, soukromý bucket a owner-only storage policies, index jediného aktivního běhu a DB limity 5 podkladů/10 variant. Migrace se v tomto běhu nespustila.
+- `visualization_runs.py` odmítá chybějící, záporné i nekonečné ceny, kontroluje provider/model adaptéru před placenou hranicí a vrací existující idempotentní běh. Po potenciálním odeslání je stav vždy `unknown`, pokud nelze bezpečně doložit dokončení; `failed` se nepoužívá jako bezpečný retry po nejasném odeslání.
+- `image_generator.py` odděluje `submit_image_request` od `resolve_image_request`, takže skutečný provider request ID lze uložit před čekáním na `get()`.
+- `migrations/ab001_visualizations.sql` počítá v rozpočtu i tombstoned/deleted rezervace, zamyká projekt advisory lockem a kontroluje existenci policy i shodu provideru/modelu. Migrace se v tomto běhu nespustila.
 - UI má samostatný fotografický režim za `VITE_AB001_ENABLED=true`. Bez něj zůstává původní textový režim bez veřejného inspiračního uploadu. Potvrzený brief lze editovat pouze vytvořením nové revize.
 
 ## Limity a blokace
@@ -24,14 +25,14 @@ Výchozí placená blokace zůstává aktivní. Nestačí neprázdný `AB001_MAX
 | Provider argumenty, request ID, storage, timeout/restart | implementováno jako adaptér; default blokován | provider mock nebyl v tomto runneru spuštěn, ostré API nebylo voláno |
 | Atomický souběh a limity | připraveno v migraci přes index/trigger | migrace nebyla aplikována, DB race test proto není důkaz živé DB |
 | Mazání/tombstone/retry | implementováno; mock testy prošly | živá storage integrace není spuštěna |
-| Frontend průchod | 29 unit/komponentových testů prošlo | browserový průchod a screenshoty nejsou doloženy |
+| Frontend průchod | 30 unit/komponentových testů prošlo | browserový průchod a screenshoty nejsou doloženy |
 | Desktop/mobilní browser, focus/klávesnice | blokátor | v prostředí nebyl použit dostupný browser runner; nelze tvrdit hotové |
 
 ## Ověření v tomto runneru
 
 - `.venv/bin/pytest -q` — **prošlo**, 55 testů.
 - `.venv/bin/python -c "import server"` — **prošlo**.
-- `cd frontend && npm --cache /tmp/npm-cache test -- --run` — **prošlo**, 5 souborů / 29 testů.
+- `cd frontend && npm --cache /tmp/npm-cache test -- --run` — **prošlo**, 5 souborů / 30 testů.
 - `cd frontend && npm --cache /tmp/npm-cache run build` — **prošlo**, TypeScript i Vite build.
 - Browserové screenshoty — **blokátor**, browser nebyl dostupný; žádné screenshoty nebyly vydávány za důkaz.
 
@@ -58,10 +59,10 @@ uživatelem; běžící a neznámý běh nelze odstranit.
 
 Chatový endpoint nyní předává brief do `process_message`, ale backend přijímá
 jen potvrzenou revizi nalezenou ve vlastním projektu; snapshot z klienta se
-nepovažuje za autoritu. Změna zadání je v agentním kontextu označena jako nutná
-nová revize a nové potvrzení.
+nepovažuje za autoritu. Změna zadání vrací pouze neuložený draft, který UI
+zobrazí k úpravě a novému potvrzení. Prompt běhu vzniká až z nové revize.
 
-Po opravném kole je lokálně ověřeno: backend 61 testů, frontend 29 testů,
+Po opravném kole je lokálně ověřeno: `.venv/bin/pytest -q` — **prošlo**, 68 testů (1 známé DeprecationWarning); frontendové testy — **prošlo**, 5 souborů / 30 testů;
 TypeScript/Vite build, import serveru a `git diff --check`. Browser, živá
 DB/RLS/storage, skutečný provider a expirace URL v browseru zůstávají
 neověřené; provider seam je testován bez sítě přes mock na `fal_client.submit`,

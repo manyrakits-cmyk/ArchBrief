@@ -70,12 +70,16 @@ function AppContent() {
   const [projectId, setProjectId] = useState<string | null>(null)
   const [photos, setPhotos] = useState<PropertyPhoto[]>([])
   const [brief, setBrief] = useState<{ id: string; revision: number; source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] } | null>(null)
+  type VisualizationBriefDraft = { source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] }
+  const [briefDraft, setBriefDraft] = useState<VisualizationBriefDraft | null>(null)
   type VisualizationRun = { id: string; status: string; output_storage_key?: string; result_url?: string | null; prompt_snapshot?: string | null; error_code?: string | null }
   const [visualizationRuns, setVisualizationRuns] = useState<VisualizationRun[]>([])
   const [selectedVisualizationRunId, setSelectedVisualizationRunId] = useState<string | null>(null)
   const visualizationLoadRef = useRef(0)
   const projectLoadRef = useRef(0)
   const idempotencyKeyRef = useRef<string | null>(null)
+  const visualizationContextRef = useRef<{ projectId: string | null; briefId: string | null; revision: number | null }>({ projectId: null, briefId: null, revision: null })
+  visualizationContextRef.current = { projectId, briefId: brief?.id ?? null, revision: brief?.revision ?? null }
 
   // Auth listener
   useEffect(() => {
@@ -121,8 +125,10 @@ function AppContent() {
     setProjectId(null)
     setPhotos([])
     setBrief(null)
+    setBriefDraft(null)
     setVisualizationRuns([])
     setSelectedVisualizationRunId(null)
+    setIsGenerating(false)
     visualizationLoadRef.current += 1
     projectLoadRef.current += 1
     idempotencyKeyRef.current = null
@@ -213,6 +219,8 @@ function AppContent() {
 
   async function generateImage(referenceUrl?: string) {
     if (!sessionId || isGenerating) return
+    const navigationId = projectLoadRef.current
+    const generatingProjectId = projectId
     setIsGenerating(true)
     setImageError(null)
     try {
@@ -224,14 +232,16 @@ function AppContent() {
       })
       const data = await res.json() as { image_url?: string; prompt_used?: string; error?: string }
       if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`)
+      if (projectLoadRef.current !== navigationId || projectId !== generatingProjectId) return
       setGeneratedImageUrl(data.image_url ?? null)
       setImagePrompt(data.prompt_used ?? null)
     } catch (err) {
+      if (projectLoadRef.current !== navigationId || projectId !== generatingProjectId) return
       setImageError(err instanceof Error
         ? err.message
         : 'Vizualizaci se nepodařilo vygenerovat. Zkuste to prosím za chvíli znovu.')
     } finally {
-      setIsGenerating(false)
+      if (projectLoadRef.current === navigationId && projectId === generatingProjectId) setIsGenerating(false)
     }
   }
 
@@ -248,7 +258,13 @@ function AppContent() {
     } catch { /* non-fatal */ }
   }
 
-  async function loadVisualizationData(pid: string) {
+  function isCurrentVisualizationContext(pid: string, navigationId: number, expected?: { briefId: string; revision: number }) {
+    const context = visualizationContextRef.current
+    return projectLoadRef.current === navigationId && (context.projectId === pid || context.projectId === null) &&
+      (!expected || (context.briefId === expected.briefId && context.revision === expected.revision))
+  }
+
+  async function loadVisualizationData(pid: string, expected?: { briefId: string; revision: number }) {
     const requestId = ++visualizationLoadRef.current
     const projectRequestId = projectLoadRef.current
     try {
@@ -258,7 +274,7 @@ function AppContent() {
         fetch(`${API}/api/projects/${pid}/visualization-briefs`, { headers }).then(r => r.json()),
         fetch(`${API}/api/projects/${pid}/visualizations`, { headers }).then(r => r.json()),
       ])
-      if (requestId !== visualizationLoadRef.current || projectRequestId !== projectLoadRef.current) return
+      if (requestId !== visualizationLoadRef.current || !isCurrentVisualizationContext(pid, projectRequestId, expected)) return
       if (Array.isArray(images)) setPhotos(images as PropertyPhoto[])
       const loadedBrief = Array.isArray(briefs) ? (briefs[0] ?? null) as { id?: string } | null : null
       if (Array.isArray(briefs)) setBrief(loadedBrief as typeof brief)
@@ -282,28 +298,35 @@ function AppContent() {
 
   async function startVisualization() {
     if (!projectId || !brief || isGenerating) return
+    const navigationId = projectLoadRef.current
+    const context = { projectId, briefId: brief.id, revision: brief.revision }
     setIsGenerating(true); setImageError(null)
     try {
-      const savedKey = safeGet(briefKey(projectId, brief.id))
+      const savedKey = safeGet(briefKey(context.projectId, context.briefId))
       const idempotencyKey = idempotencyKeyRef.current ?? savedKey ?? crypto.randomUUID()
       idempotencyKeyRef.current = idempotencyKey
-      const res = await fetch(`${API}/api/projects/${projectId}/visualizations`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ brief_id: brief.id, idempotency_key: idempotencyKey }) })
+      const res = await fetch(`${API}/api/projects/${context.projectId}/visualizations`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ brief_id: context.briefId, idempotency_key: idempotencyKey }) })
       const data = await res.json() as { error?: string; status?: string; output_storage_key?: string }
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+      if (!isCurrentVisualizationContext(context.projectId, navigationId, context)) return
       const next = data as VisualizationRun
       setVisualizationRuns(prev => [next, ...prev.filter(run => run.id !== next.id)])
       setSelectedVisualizationRunId(next.id ?? null)
       if (next.status === 'completed' || next.status === 'failed') {
         idempotencyKeyRef.current = null
-        safeRemove(briefKey(projectId, brief.id))
+        safeRemove(briefKey(context.projectId, context.briefId))
       } else {
-        safeSet(briefKey(projectId, brief.id), idempotencyKey)
+        safeSet(briefKey(context.projectId, context.briefId), idempotencyKey)
       }
       // The POST row is not the authority for result_url. Reload through the
       // owner-checked list endpoint so the newly completed result is visible
       // without a manual page refresh.
-      void loadVisualizationData(projectId)
-    } catch (e) { setImageError(e instanceof Error ? e.message : 'Návrh se nepodařilo spustit.') } finally { setIsGenerating(false) }
+      void loadVisualizationData(context.projectId, context)
+    } catch (e) {
+      if (isCurrentVisualizationContext(context.projectId, navigationId, context)) setImageError(e instanceof Error ? e.message : 'Návrh se nepodařilo spustit.')
+    } finally {
+      if (isCurrentVisualizationContext(context.projectId, navigationId, context)) setIsGenerating(false)
+    }
   }
 
   useEffect(() => {
@@ -319,6 +342,9 @@ function AppContent() {
   // Odeslání zprávy v chatu
   async function sendMessage(text: string) {
     if (!sessionId || !text.trim() || isLoading) return
+    const navigationId = projectLoadRef.current
+    const messageSessionId = sessionId
+    const messageProjectId = projectId
 
     setMessages(prev => [...prev, { role: 'user', content: text }])
     setIsLoading(true)
@@ -337,33 +363,40 @@ function AppContent() {
       const data = await res.json() as {
         assistant_message?: string
         intent_model?: IntentModel
+        visualization_brief_draft?: VisualizationBriefDraft
         error?: string
       }
       if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`)
+      if (projectLoadRef.current !== navigationId || sessionId !== messageSessionId || projectId !== messageProjectId) return
       setMessages(prev => [...prev, { role: 'assistant', content: data.assistant_message ?? '' }])
       setIntentModel(data.intent_model ?? {})
+      if (data.visualization_brief_draft) setBriefDraft(data.visualization_brief_draft)
       if (sessionId) void fetchFloorplan(sessionId)
     } catch (err) {
+      if (projectLoadRef.current !== navigationId || sessionId !== messageSessionId || projectId !== messageProjectId) return
       const msg = err instanceof Error ? err.message : 'Neznámá chyba'
       setMessages(prev => [...prev, { role: 'assistant', content: `⚠️ Chyba: ${msg}` }])
     } finally {
-      setIsLoading(false)
+      if (projectLoadRef.current === navigationId && sessionId === messageSessionId && projectId === messageProjectId) setIsLoading(false)
     }
   }
 
   async function deleteVisualization(runId: string) {
     if (!projectId) return
+    const navigationId = projectLoadRef.current
+    const deletingProjectId = projectId
     try {
       const res = await fetch(`${API}/api/projects/${projectId}/visualizations/${runId}`, { method: 'DELETE', headers: await authHeaders() })
       const data = await res.json() as { error?: string }
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+      if (projectLoadRef.current !== navigationId || projectId !== deletingProjectId) return
       setVisualizationRuns(prev => {
         const next = prev.filter(run => run.id !== runId)
         setSelectedVisualizationRunId(current => current === runId ? (next[0]?.id ?? null) : current)
         return next
       })
     } catch (e) {
-      setImageError(e instanceof Error ? e.message : 'Variantu se nepodařilo bezpečně odstranit.')
+      if (projectLoadRef.current === navigationId && projectId === deletingProjectId) setImageError(e instanceof Error ? e.message : 'Variantu se nepodařilo bezpečně odstranit.')
     }
   }
 
@@ -454,7 +487,17 @@ function AppContent() {
             selectedVisualizationRunId={selectedVisualizationRunId}
             onSelectVisualizationRun={setSelectedVisualizationRunId}
             onDeleteVisualization={deleteVisualization}
-            {...(AB001_UI_ENABLED ? { api: API, projectId, headers: authHeaders, photos, brief, onPhotosChange: setPhotos, onBriefConfirmed: setBrief, onStartVisualization: () => void startVisualization() } : {})}
+            {...(AB001_UI_ENABLED ? {
+              api: API, projectId, headers: authHeaders, photos, brief, briefDraft,
+              onPhotosChange: (next: PropertyPhoto[]) => {
+                const navigationId = projectLoadRef.current
+                if (projectId && isCurrentVisualizationContext(projectId, navigationId)) setPhotos(next)
+              },
+              onBriefConfirmed: (next: typeof brief) => {
+                const navigationId = projectLoadRef.current
+                if (projectId && isCurrentVisualizationContext(projectId, navigationId)) { setBrief(next); setBriefDraft(null) }
+              }, onStartVisualization: () => void startVisualization()
+            } : {})}
           />
         </div>
       </div>

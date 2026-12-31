@@ -182,4 +182,55 @@ def test_storage_failure_is_recorded_without_second_provider_call(approved):
         result = runs.start_run(sb, "p", "a", "b", "storage")
         retry = runs.start_run(sb, "p", "a", "b", "storage")
     assert provider.call_count == 1
-    assert result["status"] == retry["status"] == "failed"
+    # Storage failed after the provider request was accepted and its ID was
+    # durably written; retrying would risk a second paid request.
+    assert result["status"] == retry["status"] == "unknown"
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_non_finite_price_blocks_before_provider(approved, monkeypatch, value):
+    monkeypatch.setenv("AB001_MAX_COST_USD", value)
+    with patch.object(runs, "generate_image") as provider, pytest.raises(runs.GenerationBlocked):
+        runs.start_run(SB(), "p", "a", "b", f"non-finite-{value}")
+    provider.assert_not_called()
+
+
+def test_foreign_provider_or_model_blocks_before_provider(approved, monkeypatch):
+    monkeypatch.setenv("AB001_APPROVED_PROVIDER", "other")
+    monkeypatch.setenv("AB001_APPROVED_MODEL", "other-model")
+    with patch.object(runs, "generate_image") as provider, pytest.raises(runs.GenerationBlocked):
+        runs.start_run(SB(), "p", "a", "b", "foreign-adapter")
+    provider.assert_not_called()
+
+
+def test_get_failure_keeps_real_request_id_and_unknown_state(approved, monkeypatch):
+    class Request:
+        request_id = "remote-request-get-failed"
+        def get(self):
+            raise TimeoutError("poll failed")
+
+    monkeypatch.setenv("AB001_APPROVED_PROVIDER", "fal")
+    monkeypatch.setenv("AB001_APPROVED_MODEL", "fal-ai/flux/dev/image-to-image")
+    sb = SB()
+    with patch("image_generator.fal_client.submit", return_value=Request()):
+        result = runs.start_run(sb, "p", "a", "b", "get-failure")
+    assert result["status"] == "unknown"
+    assert result["provider_request_id"] == "remote-request-get-failed"
+
+
+def test_request_id_write_failure_is_not_reported_as_retryable_failed(approved, monkeypatch):
+    sb = SB()
+    original_finish = runs._finish
+    calls = {"count": 0}
+
+    def fail_id_write(db, run_id, patch):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise OSError("database write failed")
+        return original_finish(db, run_id, patch)
+
+    with patch.object(runs, "generate_image", return_value={"request_id": "test:req-write", "output": b"jpeg"}) as provider, \
+            patch.object(runs, "_finish", side_effect=fail_id_write):
+        result = runs.start_run(sb, "p", "a", "b", "id-write-failure")
+    provider.assert_called_once()
+    assert result["status"] == "unknown"

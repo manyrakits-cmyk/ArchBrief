@@ -20,6 +20,13 @@ describe('AB-001 photographic flow', () => {
     expect(screen.getByRole('button', { name: /upravit/i })).toBeInTheDocument()
   })
 
+  it('shows a chat change as an unconfirmed draft', () => {
+    render(<VisualizationBriefPanel api="" projectId="p" headers={async () => ({})} photos={[{ id: 'i', view_type: 'interior' }]} brief={{ id: 'b', revision: 1, source_image_id: 'i', view_type: 'interior', change_requests: '', preserve_requirements: [] }} draft={{ source_image_id: 'i', view_type: 'interior', change_requests: 'Požadavek z rozhovoru: jiná barva', preserve_requirements: [] }} onConfirmed={vi.fn()} />)
+    expect(screen.getByText(/navrhl změnu zadání/i)).toBeInTheDocument()
+    expect(screen.getByDisplayValue('Požadavek z rozhovoru: jiná barva')).toBeInTheDocument()
+    expect(screen.queryByText('Potvrzená revize 1')).not.toBeInTheDocument()
+  })
+
   it('starts only from the explicit button and compares the selected run result', async () => {
     const start = vi.fn()
     render(<ModelPanel model={{}} generatedImageUrl="/text-mode" imagePrompt="text" imageError={null} isGenerating={false} onGenerate={vi.fn()} floorplanSvg={null} brief={{ id: 'b', revision: 1, source_image_id: 'i', view_type: 'interior', change_requests: '', preserve_requirements: [] }} onStartVisualization={start} visualizationRuns={[{ id: 'run-1', status: 'completed', result_url: '/signed/run-1', prompt_snapshot: 'brief prompt' }]} selectedVisualizationRunId="run-1" />)

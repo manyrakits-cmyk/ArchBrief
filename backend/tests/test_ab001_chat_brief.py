@@ -65,6 +65,8 @@ def test_chat_passes_owned_confirmed_brief_into_agent_context():
     assert "dřevěné obložení" in message
     assert "novou revizi a nové potvrzení" in message
     assert result["assistant_message"] == "Rozumím fotografickému zadání."
+    assert "Požadavek z rozhovoru: Změň prosím barvu fasády." in result["visualization_brief_draft"]["change_requests"]
+    assert not any(row.get("revision") == 3 for row in db.rows["visualization_briefs"])
 
 
 def test_chat_rejects_foreign_brief_before_agent_call():

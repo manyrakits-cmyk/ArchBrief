@@ -112,6 +112,32 @@ def _canonical_visualization_context(sb, project_id: str, user_id: str, brief_hi
              preserve=preserve)
 
 
+def _visualization_brief_draft(sb, project_id: str, user_id: str, brief_hint: object,
+                               requested_change: str) -> dict | None:
+    """Return an unpersisted brief revision proposal for the UI to confirm."""
+    if brief_hint is None:
+        return None
+    if not isinstance(brief_hint, dict):
+        raise ValueError("visualization_brief musí být objekt")
+    brief_id = str(brief_hint.get("id") or "").strip()
+    rows = (sb.table("visualization_briefs").select("*").eq("id", brief_id)
+            .eq("project_id", project_id).execute().data)
+    if not rows or not rows[0].get("confirmed_at"):
+        raise KeyError("Fotografické zadání nenalezeno")
+    brief = rows[0]
+    old = str(brief.get("change_requests") or "").strip()
+    addition = requested_change.strip()[:4000]
+    changes = f"{old}\nPožadavek z rozhovoru: {addition}" if old else f"Požadavek z rozhovoru: {addition}"
+    return {
+        "source_image_id": brief["source_image_id"],
+        "view_type": brief["view_type"],
+        "change_requests": changes[:4000],
+        "preserve_requirements": list(brief.get("preserve_requirements") or []),
+        "style": brief.get("style", ""), "materials": brief.get("materials", ""),
+        "colors": brief.get("colors", ""), "limitations": brief.get("limitations", ""),
+    }
+
+
 def process_message(session_id: str, user_message: str, user_id: str | None = None,
                     visualization_brief: object = None) -> dict:
     """
@@ -138,6 +164,9 @@ def process_message(session_id: str, user_message: str, user_id: str | None = No
 
     brief_context = _canonical_visualization_context(
         sb, row["project_id"], user_id or "", visualization_brief
+    ) if visualization_brief is not None else None
+    brief_draft = _visualization_brief_draft(
+        sb, row["project_id"], user_id or "", visualization_brief, user_message
     ) if visualization_brief is not None else None
 
     # 2. Přidat zprávu uživatele a zavolat agenta
@@ -173,10 +202,13 @@ def process_message(session_id: str, user_message: str, user_id: str | None = No
             "updated_at": _now(),
         }).eq("id", row["project_id"]).execute()
 
-    return {
+    result = {
         "assistant_message": response.get("assistant_message", ""),
         "intent_model": model,
     }
+    if brief_draft is not None:
+        result["visualization_brief_draft"] = brief_draft
+    return result
 
 
 def get_user_projects(user_id: str) -> list:

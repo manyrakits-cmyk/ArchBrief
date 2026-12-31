@@ -124,13 +124,23 @@ create trigger ab001_variant_limit before insert on visualization_runs
 for each row execute function ab001_limit_visualization_runs();
 
 create or replace function ab001_limit_visualization_budget() returns trigger language plpgsql as $$
-declare cap numeric;
+declare cap numeric; policy_provider text; policy_model text;
 begin
   perform pg_advisory_xact_lock(hashtextextended(new.project_id::text, 3));
-  select approved_budget_usd into cap from ab001_generation_policy where id = true;
-  if cap is null then raise exception 'AB001_POLICY_MISSING'; end if;
+  select approved_budget_usd, provider_name, model_version
+    into cap, policy_provider, policy_model from ab001_generation_policy where id = true;
+  if cap is null or policy_provider is null or policy_model is null then raise exception 'AB001_POLICY_MISSING'; end if;
+  if new.estimated_cost_usd is null
+     or new.estimated_cost_usd::text in ('NaN', 'Infinity', '-Infinity')
+     or new.estimated_cost_usd <= 0 then
+    raise exception 'AB001_INVALID_COST';
+  end if;
+  if new.provider_name is distinct from policy_provider
+     or new.model_version is distinct from policy_model then
+    raise exception 'AB001_PROVIDER_MODEL_MISMATCH';
+  end if;
   if (select coalesce(sum(estimated_cost_usd), 0) from visualization_runs
-      where project_id = new.project_id and status <> 'deleted'
+      where project_id = new.project_id
       and id <> coalesce(new.id, '00000000-0000-0000-0000-000000000000'::uuid)) + coalesce(new.estimated_cost_usd, 0) > cap then
     raise exception 'AB001_BUDGET_LIMIT';
   end if;

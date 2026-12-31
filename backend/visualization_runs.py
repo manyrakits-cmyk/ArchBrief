@@ -10,12 +10,13 @@ threads.
 from __future__ import annotations
 
 import io
+import math
 import os
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from image_generator import generate_image_with_request, image_seed
+from image_generator import generate_image_with_request, image_seed, submit_image_request, resolve_image_request
 from image_generator import IMAGE_TO_IMAGE_MODEL
 from visualization_brief import brief_prompt
 
@@ -66,7 +67,7 @@ def _approved_cost() -> float:
         value = float(os.getenv("AB001_MAX_COST_USD", ""))
     except ValueError as exc:
         raise GenerationBlocked("Chybí ověřená cena testovacího adaptéru.") from exc
-    if value <= 0 or not _authorized_budget():
+    if not math.isfinite(value) or value <= 0 or not _authorized_budget():
         raise GenerationBlocked("Cena nebo schválené parametry generování nejsou ověřené.")
     return value
 
@@ -128,10 +129,28 @@ def _finish(sb, run_id: str, patch: dict) -> dict:
     return result.data[0] if result.data else {"id": run_id, **patch}
 
 
-def _provider_result(prompt: str, source_url: str, seed: int, run_id: str) -> tuple[str, object]:
+def _validate_adapter_policy() -> None:
+    """Reject a provider/model mismatch before crossing the paid boundary."""
+    provider = os.getenv("AB001_APPROVED_PROVIDER", "").strip()
+    model = os.getenv("AB001_APPROVED_MODEL", "").strip()
+    test_adapter = os.getenv("AB001_TEST_ADAPTER", "false").lower() == "true"
+    if provider == "fal":
+        if model != IMAGE_TO_IMAGE_MODEL or generate_image is not generate_image_with_request:
+            raise GenerationBlocked("Adaptér neodpovídá schválenému provideru/modelu.")
+    elif not (test_adapter and provider == "test" and model == "mock-v1"):
+        raise GenerationBlocked("Adaptér neodpovídá schválenému provideru/modelu.")
+
+
+def _provider_submission(prompt: str, source_url: str, seed: int) -> tuple[str, object, bool]:
     # The text-mode URL adapter is intentionally not used here. The dedicated
     # adapter returns the provider's real request id; it never manufactures an
     # id from the output URL.
+    if generate_image is generate_image_with_request:
+        request = submit_image_request(prompt, source_url, seed)
+        request_id = getattr(request, "request_id", None)
+        if not request_id:
+            raise RuntimeError("Provider nevrátil ověřený identifikátor požadavku")
+        return str(request_id), request, True
     result = generate_image(prompt, source_url, seed)
     if not isinstance(result, dict) or not result.get("request_id"):
         raise RuntimeError("Provider nevrátil ověřený identifikátor požadavku")
@@ -147,7 +166,7 @@ def _provider_result(prompt: str, source_url: str, seed: int, run_id: str) -> tu
     output = result.get("output") or result.get("url")
     if output is None:
         raise RuntimeError("Provider nevrátil obrazový výsledek")
-    return request_id, output
+    return request_id, output, False
 
 
 def _enforce_approved_limits(sb, project_id: str, next_cost: float) -> None:
@@ -155,6 +174,8 @@ def _enforce_approved_limits(sb, project_id: str, next_cost: float) -> None:
     daily_limit = _positive_int("AB001_APPROVED_DAILY_LIMIT")
     if not run_limit or not daily_limit:
         raise GenerationBlocked("Chybí schválené běhové nebo denní limity.")
+    if not math.isfinite(next_cost) or next_cost <= 0:
+        raise GenerationBlocked("Cena běhu musí být konečné kladné číslo.")
     rows = sb.table("visualization_runs").select("created_at,estimated_cost_usd,status").eq("project_id", project_id).execute().data
     today = datetime.now(timezone.utc).date().isoformat()
     if len(rows) >= min(run_limit, 10):
@@ -168,8 +189,22 @@ def _enforce_approved_limits(sb, project_id: str, next_cost: float) -> None:
         raise GenerationBlocked("Chybí schválený celkový rozpočet.") from exc
     # Deleted rows remain in the accounting ledger: deleting a variant never
     # refunds a provider charge.
-    spent = sum(float(row.get("estimated_cost_usd") or 0) for row in rows)
-    if approved_budget <= 0 or spent + next_cost > approved_budget:
+    if not math.isfinite(approved_budget) or approved_budget <= 0:
+        raise GenerationBlocked("Schválený rozpočet musí být konečné kladné číslo.")
+    costs = []
+    for row in rows:
+        value = row.get("estimated_cost_usd")
+        if value is None:
+            raise GenerationBlocked("Účtovaná rezervace nemá platnou cenu.")
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError) as exc:
+            raise GenerationBlocked("Účtovaná rezervace nemá platnou cenu.") from exc
+        if not math.isfinite(parsed) or parsed < 0:
+            raise GenerationBlocked("Účtovaná rezervace nemá platnou cenu.")
+        costs.append(parsed)
+    spent = sum(costs)
+    if spent + next_cost > approved_budget:
         raise ValueError("Byl dosažen schválený rozpočet generování.")
 
 
@@ -197,6 +232,7 @@ def start_run(sb, project_id: str, user_id: str, brief_id: str, idempotency_key:
     if active:
         raise ValueError("Projekt již má jeden běžící návrh.")
     prompt = brief_prompt(brief)
+    _validate_adapter_policy()
     run = _insert_reservation(sb, {"project_id": project_id, "brief_id": brief_id, "status": "running",
         "idempotency_key": idempotency_key, "prompt_snapshot": prompt,
         "source_image_id": source["id"], "brief_revision": brief.get("revision"),
@@ -205,16 +241,28 @@ def start_run(sb, project_id: str, user_id: str, brief_id: str, idempotency_key:
         "created_at": datetime.now(timezone.utc).isoformat()})
     if not run.pop("_claimed", False) or run.get("status") != "running" or run.get("provider_request_id"):
         return run
+    provider_started = False
     try:
-        request_id, output = _provider_result(prompt, source_url, image_seed(str(run["id"])), str(run["id"]))
+        provider_started = True
+        request_id, output, pending = _provider_submission(prompt, source_url, image_seed(str(run["id"])))
+        # This write is the recovery boundary. A request can never become a
+        # retryable failed run after the provider may have accepted it.
         run = _finish(sb, run["id"], {"provider_request_id": request_id, "status": "running", "seed": image_seed(str(run["id"]))})
+        if pending:
+            result = resolve_image_request(output)
+            output = result["images"][0]["url"]
         key = _persist_output(sb, str(run["id"]), _output_bytes(output))
         return _finish(sb, str(run["id"]), {"status": "completed", "output_storage_key": key,
             "completed_at": datetime.now(timezone.utc).isoformat()})
-    except (TimeoutError, urllib.error.URLError, ConnectionError) as exc:
-        return _finish(sb, str(run["id"]), {"status": "unknown", "error_code": "provider_timeout"})
-    except Exception:
-        return _finish(sb, str(run["id"]), {"status": "failed", "error_code": "provider_failed"})
+    except Exception as exc:
+        if provider_started:
+            try:
+                return _finish(sb, str(run["id"]), {"status": "unknown", "error_code": "provider_unknown"})
+            except Exception:
+                # The durable write itself is unavailable. Do not claim a
+                # retry-safe failure or manufacture a provider ID.
+                return {**run, "status": "unknown", "error_code": "state_write_failed"}
+        return _finish(sb, str(run["id"]), {"status": "failed", "error_code": "provider_not_started"})
 
 
 def list_runs(sb, project_id: str, user_id: str) -> list[dict]:
