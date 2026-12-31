@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import agent
 import server
 import visualization_runs
+import image_generator
 
 
 class Result:
@@ -35,6 +36,17 @@ class Storage:
 
     def create_signed_url(self, key, _ttl):
         return {"signedURL": f"https://local.invalid/signed/{key}"}
+
+
+class Auth:
+    def __init__(self):
+        self.users = {"u-token": SimpleNamespace(id="u"), "other-token": SimpleNamespace(id="other")}
+
+    def get_user(self, token):
+        user = self.users.get(token)
+        if user is None:
+            raise ValueError("invalid token")
+        return SimpleNamespace(user=user)
 
 
 class Query:
@@ -84,6 +96,7 @@ class DB:
             "project_images": [], "visualization_briefs": [], "visualization_runs": [],
         }
         self.storage = Storage()
+        self.auth = Auth()
 
     def table(self, name): return Query(self, name)
     def rpc(self, _name, _args): return Result(True)
@@ -100,34 +113,46 @@ def test_real_endpoints_cover_photo_chat_reconfirm_run_history_and_delete(monkey
     values = {"AB001_GENERATION_ENABLED": "true", "AB001_TEST_ADAPTER": "true",
               "AB001_MAX_COST_USD": "0.01", "AB001_APPROVED_COST_USD": "0.01",
               "AB001_APPROVED_BUDGET_USD": "0.10", "AB001_APPROVED_RUN_LIMIT": "10",
-              "AB001_APPROVED_DAILY_LIMIT": "10", "AB001_APPROVED_PROVIDER": "test",
-              "AB001_APPROVED_MODEL": "mock-v1"}
+              "AB001_APPROVED_DAILY_LIMIT": "10", "AB001_APPROVED_PROVIDER": "fal",
+              "AB001_APPROVED_MODEL": "fal-ai/flux/dev/image-to-image"}
     for key, value in values.items(): monkeypatch.setenv(key, value)
     user = SimpleNamespace(id="u")
     response = {"assistant_message": "Změnu připravím k potvrzení.", "intent_model_update": {}}
+    class Request:
+        request_id = "remote-request-flow"
+
+        def get(self):
+            return {"images": [{"url": "https://provider.invalid/result.jpg"}]}
+
     with patch.object(server, "get_supabase", return_value=db), \
             patch.object(agent, "get_supabase", return_value=db), \
-            patch.object(server, "_require_auth", return_value=(user, None)), \
             patch.object(agent, "call_agent", return_value=response), \
-            patch.object(visualization_runs, "generate_image", return_value={"request_id": "test:req-1", "output": b"jpeg"}):
+            patch.object(image_generator.fal_client, "submit", return_value=Request()) as submit, \
+            patch.object(visualization_runs.urllib.request, "urlopen") as urlopen:
+        urlopen.return_value.__enter__.return_value.read.return_value = b"jpeg"
+        headers = {"Authorization": "Bearer u-token"}
         client = server.app.test_client()
-        uploaded = client.post("/api/projects/p/images", data={"file": (io.BytesIO(_jpeg()), "house.jpg"), "view_type": "exterior"}, content_type="multipart/form-data")
+        uploaded = client.post("/api/projects/p/images", data={"file": (io.BytesIO(_jpeg()), "house.jpg"), "view_type": "exterior"}, content_type="multipart/form-data", headers=headers)
         assert uploaded.status_code == 201
         image_id = uploaded.get_json()["id"]
-        brief = client.post("/api/projects/p/visualization-briefs", json={"source_image_id": image_id, "view_type": "exterior", "change_requests": "dřevěná fasáda"})
+        brief = client.post("/api/projects/p/visualization-briefs", json={"source_image_id": image_id, "view_type": "exterior", "change_requests": "dřevěná fasáda"}, headers=headers)
         assert brief.status_code == 201
         first = brief.get_json()
-        chat = client.post("/api/chat", json={"session_id": "s", "message": "Změň barvu na bílou", "visualization_brief": {"id": first["id"], "revision": 1, "source_image_id": image_id, "view_type": "exterior"}})
+        chat = client.post("/api/chat", json={"session_id": "s", "message": "Změň barvu na bílou", "visualization_brief": {"id": first["id"], "revision": 1, "source_image_id": image_id, "view_type": "exterior"}}, headers=headers)
         assert chat.status_code == 200
         assert "Změň barvu na bílou" in chat.get_json()["visualization_brief_draft"]["change_requests"]
-        revised = client.post("/api/projects/p/visualization-briefs", json=chat.get_json()["visualization_brief_draft"])
+        revised = client.post("/api/projects/p/visualization-briefs", json=chat.get_json()["visualization_brief_draft"], headers=headers)
         assert revised.status_code == 201
-        run = client.post("/api/projects/p/visualizations", json={"brief_id": revised.get_json()["id"], "idempotency_key": "flow-1"})
+        run = client.post("/api/projects/p/visualizations", json={"brief_id": revised.get_json()["id"], "idempotency_key": "flow-1"}, headers=headers)
         assert run.status_code == 202
         assert "dřevěná fasáda" in run.get_json()["prompt_snapshot"]
         assert "bílou" in run.get_json()["prompt_snapshot"]
-        history = client.get("/api/projects/p/visualizations")
+        assert submit.call_count == 1 and urlopen.call_count == 1
+        history = client.get("/api/projects/p/visualizations", headers=headers)
         assert history.status_code == 200 and len(history.get_json()) == 1
-        deleted = client.delete(f"/api/projects/p/visualizations/{run.get_json()['id']}")
+        assert history.get_json()[0]["result_url"].startswith("https://local.invalid/signed/")
+        foreign = client.get("/api/projects/p/visualizations", headers={"Authorization": "Bearer other-token"})
+        assert foreign.status_code == 404
+        deleted = client.delete(f"/api/projects/p/visualizations/{run.get_json()['id']}", headers=headers)
         assert deleted.status_code == 200
-        assert client.get("/api/projects/p/visualizations").get_json() == []
+        assert client.get("/api/projects/p/visualizations", headers=headers).get_json() == []

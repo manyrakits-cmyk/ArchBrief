@@ -72,6 +72,7 @@ function AppContent() {
   const [brief, setBrief] = useState<{ id: string; revision: number; source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] } | null>(null)
   type VisualizationBriefDraft = { source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] }
   const [briefDraft, setBriefDraft] = useState<VisualizationBriefDraft | null>(null)
+  const [briefHasUnconfirmedChanges, setBriefHasUnconfirmedChanges] = useState(false)
   type VisualizationRun = { id: string; status: string; output_storage_key?: string; result_url?: string | null; prompt_snapshot?: string | null; error_code?: string | null }
   const [visualizationRuns, setVisualizationRuns] = useState<VisualizationRun[]>([])
   const [selectedVisualizationRunId, setSelectedVisualizationRunId] = useState<string | null>(null)
@@ -79,7 +80,11 @@ function AppContent() {
   const projectLoadRef = useRef(0)
   const idempotencyKeyRef = useRef<string | null>(null)
   const visualizationContextRef = useRef<{ projectId: string | null; briefId: string | null; revision: number | null }>({ projectId: null, briefId: null, revision: null })
+  const briefChangeVersionRef = useRef(0)
+  const generationRequestRef = useRef(0)
+  const briefStateRef = useRef({ brief, briefDraft, briefHasUnconfirmedChanges })
   visualizationContextRef.current = { projectId, briefId: brief?.id ?? null, revision: brief?.revision ?? null }
+  briefStateRef.current = { brief, briefDraft, briefHasUnconfirmedChanges }
 
   // Auth listener
   useEffect(() => {
@@ -126,6 +131,7 @@ function AppContent() {
     setPhotos([])
     setBrief(null)
     setBriefDraft(null)
+    setBriefHasUnconfirmedChanges(false)
     setVisualizationRuns([])
     setSelectedVisualizationRunId(null)
     setIsGenerating(false)
@@ -296,19 +302,34 @@ function AppContent() {
     } catch { /* AB-001 data is optional until migration is applied */ }
   }
 
+  function markBriefChangeStarted() {
+    briefChangeVersionRef.current += 1
+    setBriefHasUnconfirmedChanges(true)
+  }
+
+  function revertBriefChanges() {
+    briefChangeVersionRef.current += 1
+    setBriefDraft(null)
+    setBriefHasUnconfirmedChanges(false)
+  }
+
   async function startVisualization() {
-    if (!projectId || !brief || isGenerating) return
+    const currentBrief = briefStateRef.current.brief
+    const changeVersion = briefChangeVersionRef.current
+    if (!projectId || !currentBrief || isGenerating || briefStateRef.current.briefHasUnconfirmedChanges) return
     const navigationId = projectLoadRef.current
-    const context = { projectId, briefId: brief.id, revision: brief.revision }
+    const context = { projectId, briefId: currentBrief.id, revision: currentBrief.revision }
+    const generationRequestId = ++generationRequestRef.current
     setIsGenerating(true); setImageError(null)
     try {
       const savedKey = safeGet(briefKey(context.projectId, context.briefId))
       const idempotencyKey = idempotencyKeyRef.current ?? savedKey ?? crypto.randomUUID()
       idempotencyKeyRef.current = idempotencyKey
+      if (briefChangeVersionRef.current !== changeVersion || briefStateRef.current.briefHasUnconfirmedChanges || briefStateRef.current.brief?.id !== context.briefId || briefStateRef.current.brief?.revision !== context.revision) return
       const res = await fetch(`${API}/api/projects/${context.projectId}/visualizations`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ brief_id: context.briefId, idempotency_key: idempotencyKey }) })
       const data = await res.json() as { error?: string; status?: string; output_storage_key?: string }
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
-      if (!isCurrentVisualizationContext(context.projectId, navigationId, context)) return
+      if (!isCurrentVisualizationContext(context.projectId, navigationId, context) || briefChangeVersionRef.current !== changeVersion) return
       const next = data as VisualizationRun
       setVisualizationRuns(prev => [next, ...prev.filter(run => run.id !== next.id)])
       setSelectedVisualizationRunId(next.id ?? null)
@@ -323,9 +344,9 @@ function AppContent() {
       // without a manual page refresh.
       void loadVisualizationData(context.projectId, context)
     } catch (e) {
-      if (isCurrentVisualizationContext(context.projectId, navigationId, context)) setImageError(e instanceof Error ? e.message : 'Návrh se nepodařilo spustit.')
+      if (isCurrentVisualizationContext(context.projectId, navigationId, context) && briefChangeVersionRef.current === changeVersion) setImageError(e instanceof Error ? e.message : 'Návrh se nepodařilo spustit.')
     } finally {
-      if (isCurrentVisualizationContext(context.projectId, navigationId, context)) setIsGenerating(false)
+      if (generationRequestRef.current === generationRequestId) setIsGenerating(false)
     }
   }
 
@@ -345,6 +366,11 @@ function AppContent() {
     const navigationId = projectLoadRef.current
     const messageSessionId = sessionId
     const messageProjectId = projectId
+    const messageBrief = briefStateRef.current.brief
+    const messageBriefDraft = briefStateRef.current.briefDraft
+    const hadUnconfirmedChanges = briefStateRef.current.briefHasUnconfirmedChanges
+    const messageBriefChangeVersion = ++briefChangeVersionRef.current
+    setBriefHasUnconfirmedChanges(true)
 
     setMessages(prev => [...prev, { role: 'user', content: text }])
     setIsLoading(true)
@@ -354,10 +380,10 @@ function AppContent() {
       const res = await fetch(`${API}/api/chat`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ session_id: sessionId, message: text, visualization_brief: brief ? {
-          id: brief.id, revision: brief.revision, source_image_id: brief.source_image_id,
-          view_type: brief.view_type, change_requests: brief.change_requests,
-          preserve_requirements: brief.preserve_requirements,
+        body: JSON.stringify({ session_id: messageSessionId, message: text, visualization_brief: messageBrief ? {
+          id: messageBrief.id, revision: messageBrief.revision, source_image_id: messageBrief.source_image_id,
+          view_type: messageBrief.view_type, change_requests: messageBrief.change_requests,
+          preserve_requirements: messageBrief.preserve_requirements,
         } : null }),
       })
       const data = await res.json() as {
@@ -367,15 +393,20 @@ function AppContent() {
         error?: string
       }
       if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`)
-      if (projectLoadRef.current !== navigationId || sessionId !== messageSessionId || projectId !== messageProjectId) return
+      if (projectLoadRef.current !== navigationId || sessionId !== messageSessionId || projectId !== messageProjectId || briefChangeVersionRef.current !== messageBriefChangeVersion || briefStateRef.current.briefDraft !== messageBriefDraft) return
       setMessages(prev => [...prev, { role: 'assistant', content: data.assistant_message ?? '' }])
       setIntentModel(data.intent_model ?? {})
-      if (data.visualization_brief_draft) setBriefDraft(data.visualization_brief_draft)
-      if (sessionId) void fetchFloorplan(sessionId)
+      if (data.visualization_brief_draft) {
+        setBriefDraft(data.visualization_brief_draft)
+      } else if (!hadUnconfirmedChanges) {
+        setBriefHasUnconfirmedChanges(false)
+      }
+      if (messageSessionId) void fetchFloorplan(messageSessionId)
     } catch (err) {
-      if (projectLoadRef.current !== navigationId || sessionId !== messageSessionId || projectId !== messageProjectId) return
+      if (projectLoadRef.current !== navigationId || sessionId !== messageSessionId || projectId !== messageProjectId || briefChangeVersionRef.current !== messageBriefChangeVersion) return
       const msg = err instanceof Error ? err.message : 'Neznámá chyba'
       setMessages(prev => [...prev, { role: 'assistant', content: `⚠️ Chyba: ${msg}` }])
+      if (!hadUnconfirmedChanges) setBriefHasUnconfirmedChanges(false)
     } finally {
       if (projectLoadRef.current === navigationId && sessionId === messageSessionId && projectId === messageProjectId) setIsLoading(false)
     }
@@ -489,14 +520,27 @@ function AppContent() {
             onDeleteVisualization={deleteVisualization}
             {...(AB001_UI_ENABLED ? {
               api: API, projectId, headers: authHeaders, photos, brief, briefDraft,
+              briefHasUnconfirmedChanges,
               onPhotosChange: (next: PropertyPhoto[]) => {
                 const navigationId = projectLoadRef.current
                 if (projectId && isCurrentVisualizationContext(projectId, navigationId)) setPhotos(next)
               },
               onBriefConfirmed: (next: typeof brief) => {
                 const navigationId = projectLoadRef.current
-                if (projectId && isCurrentVisualizationContext(projectId, navigationId)) { setBrief(next); setBriefDraft(null) }
-              }, onStartVisualization: () => void startVisualization()
+                if (projectId && isCurrentVisualizationContext(projectId, navigationId) && next) {
+                  briefChangeVersionRef.current += 1
+                  setBrief(next); setBriefDraft(null); setBriefHasUnconfirmedChanges(false)
+                }
+              },
+              onBriefEditStateChange: editing => {
+                if (editing) markBriefChangeStarted()
+              },
+              onBriefDraftChange: next => {
+                setBriefDraft(next)
+                if (!briefStateRef.current.briefHasUnconfirmedChanges) markBriefChangeStarted()
+              },
+              onBriefReverted: revertBriefChanges,
+              onStartVisualization: () => void startVisualization()
             } : {})}
           />
         </div>

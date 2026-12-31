@@ -32,7 +32,7 @@ Výchozí placená blokace zůstává aktivní. Nestačí neprázdný `AB001_MAX
 
 - `.venv/bin/pytest -q` — **prošlo**, 55 testů.
 - `.venv/bin/python -c "import server"` — **prošlo**.
-- `cd frontend && npm --cache /tmp/npm-cache test -- --run` — **prošlo**, 5 souborů / 30 testů.
+- `cd frontend && npm --cache /tmp/npm-cache test -- --run` — **prošlo**, 5 souborů / 31 testů.
 - `cd frontend && npm --cache /tmp/npm-cache run build` — **prošlo**, TypeScript i Vite build.
 - Browserové screenshoty — **blokátor**, browser nebyl dostupný; žádné screenshoty nebyly vydávány za důkaz.
 
@@ -62,9 +62,51 @@ jen potvrzenou revizi nalezenou ve vlastním projektu; snapshot z klienta se
 nepovažuje za autoritu. Změna zadání vrací pouze neuložený draft, který UI
 zobrazí k úpravě a novému potvrzení. Prompt běhu vzniká až z nové revize.
 
-Po opravném kole je lokálně ověřeno: `.venv/bin/pytest -q` — **prošlo**, 68 testů (1 známé DeprecationWarning); frontendové testy — **prošlo**, 5 souborů / 30 testů;
+Po opravném kole je lokálně ověřeno: `.venv/bin/pytest -q` — **prošlo**, 68 testů (1 známé DeprecationWarning); frontendové testy — **prošlo**, 5 souborů / 31 testů;
 TypeScript/Vite build, import serveru a `git diff --check`. Browser, živá
 DB/RLS/storage, skutečný provider a expirace URL v browseru zůstávají
 neověřené; provider seam je testován bez sítě přes mock na `fal_client.submit`,
 migrace nebyla spuštěna. Je nutná bezpečnostní/DB oponentura a samostatné
 schválení policy/ceny před jakoukoli aktivací.
+
+## Opravné kolo: revize zadání a integrační důkazy
+
+Frontend nyní drží jeden stav potvrzené revize proti nepotvrzeným změnám. Chat,
+ruční editace i potvrzování změny navyšují verzi rozpracování; tlačítko i
+`startVisualization` kontrolují tuto verzi a potvrzený `brief_id`/`revision`
+bezprostředně před odesláním. Chyba potvrzení stav neodemkne. Zrušení editace
+obnoví přesně potvrzený brief. Běh proto používá snapshot ID, revizi a promptu
+potvrzené revize, nikoli lokální draft.
+
+Chat zachytí před prvním `await` session, projekt, navigaci, potvrzený brief,
+draft a verzi změn. Odpověď, potvrzení, upload/smazání fotografie a načítání
+historie se aplikují jen do stejného projektu a navigace; pozdní odpověď A se
+nezapíše do B ani do nově upravené A. `finally` u běhu používá token konkrétního
+požadavku, takže starý běh nemůže zaseknout nebo ukončit novější obrazovku.
+
+Nový propojený endpointový test už nenahrazuje vlastní `_require_auth` ani
+`visualization_runs.generate_image`. Používá fake Supabase/auth hranici,
+mockovaný LLM, fal `submit` a stažení provider výstupu, ale skutečné aplikační
+funkce briefu, autorizace projektu, generátoru běhu, signed URL, historie a
+soft-delete. Ověřuje upload → brief → chat draft → novou revizi → běh → signed
+URL → historii → smazání, počet submit/download volání a odmítnutí cizího
+uživatele. Neověřuje živé Supabase RLS/policy ani skutečný storage/provider.
+
+### Aktuální ověření
+
+| Kritérium | Stav | Důkaz / mezera |
+|---|---|---|
+| Chatový draft a ruční editace blokují start | **splněno** | frontend propojený DOM test; gate je i v handleru |
+| Potvrzení odemkne jen správnou revizi; chyba neodemkne | **splněno** | `ab001-flow.test.tsx`, úspěch revize 2 a neúspěšné potvrzení |
+| Pozdní chat, A→B→A, upload/fotografie a potvrzení | **implementováno; částečně ověřeno** | tokeny/verze v `App.tsx`; DOM test nemá živý browser ani síť |
+| Dvojklik, další varianta, reload running/unknown, expirovaná URL | **částečně splněno** | backend idempotence/unknown/signed URL a unit testy; browser reload/expirace nejsou ověřeny |
+| Propojený endpointový průchod a cizí uživatel | **splněno v mockované integrační hranici** | `test_ab001_endpoint_flow.py`; živá DB/RLS/storage nejsou důkaz |
+| Browser, mobil, témata | **neověřeno** | browser executable nebyl v povoleném prostředí dostupný |
+| Živá migrace, DB race/RLS, storage/provider/účtování | **neověřeno** | migrace se nespustila, ostré klíče a placená volání nebyla použita |
+
+V tomto běhu prošlo: `.venv/bin/pytest -q` — **68 testů**; import serveru —
+**prošel**; `cd frontend && npm --cache /tmp/npm-cache test -- --run` —
+**31 testů**; `cd frontend && npm --cache /tmp/npm-cache run build` —
+**prošel**; `git diff --check` — **prošel**. Browserový průchod nebyl vydáván
+za provedený. Po tomto běhu následuje nezávislá kontrola, nikoli automatické
+nasazení.
