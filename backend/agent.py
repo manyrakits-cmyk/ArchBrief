@@ -82,7 +82,64 @@ def create_session(user_id: str, project_name: str = "Nový projekt") -> dict:
     }
 
 
-def process_message(session_id: str, user_message: str) -> dict:
+def _canonical_visualization_context(sb, project_id: str, user_id: str, brief_hint: object) -> str | None:
+    """Resolve the UI brief to an owned, confirmed immutable DB revision."""
+    if brief_hint is None:
+        return None
+    if not isinstance(brief_hint, dict):
+        raise ValueError("visualization_brief musí být objekt")
+    brief_id = str(brief_hint.get("id") or "").strip()
+    if not brief_id:
+        raise ValueError("visualization_brief vyžaduje id")
+    rows = (sb.table("visualization_briefs").select("*").eq("id", brief_id)
+            .eq("project_id", project_id).execute().data)
+    if not rows or not rows[0].get("confirmed_at"):
+        raise KeyError("Fotografické zadání nenalezeno")
+    brief = rows[0]
+    # Never let a foreign or edited client snapshot become the prompt context.
+    expected = (brief.get("revision"), brief.get("source_image_id"), brief.get("view_type"))
+    supplied = (brief_hint.get("revision"), brief_hint.get("source_image_id"), brief_hint.get("view_type"))
+    if supplied != expected:
+        raise ValueError("Fotografické zadání se změnilo; potvrďte novou revizi.")
+    preserve = ", ".join(brief.get("preserve_requirements") or []) or "neuvedeno"
+    return (
+        "[Potvrzené fotografické zadání, revize {revision}] "
+        "podklad={source}; pohled={view}; změny={changes}; zachovat={preserve}. "
+        "Toto zadání je pouze kontext rozhovoru. Jakákoli změna fotografického "
+        "zadání vyžaduje novou revizi a nové potvrzení před spuštěním."
+    ).format(revision=brief["revision"], source=brief["source_image_id"],
+             view=brief["view_type"], changes=brief.get("change_requests", ""),
+             preserve=preserve)
+
+
+def _visualization_brief_draft(sb, project_id: str, user_id: str, brief_hint: object,
+                               requested_change: str) -> dict | None:
+    """Return an unpersisted brief revision proposal for the UI to confirm."""
+    if brief_hint is None:
+        return None
+    if not isinstance(brief_hint, dict):
+        raise ValueError("visualization_brief musí být objekt")
+    brief_id = str(brief_hint.get("id") or "").strip()
+    rows = (sb.table("visualization_briefs").select("*").eq("id", brief_id)
+            .eq("project_id", project_id).execute().data)
+    if not rows or not rows[0].get("confirmed_at"):
+        raise KeyError("Fotografické zadání nenalezeno")
+    brief = rows[0]
+    old = str(brief.get("change_requests") or "").strip()
+    addition = requested_change.strip()[:4000]
+    changes = f"{old}\nPožadavek z rozhovoru: {addition}" if old else f"Požadavek z rozhovoru: {addition}"
+    return {
+        "source_image_id": brief["source_image_id"],
+        "view_type": brief["view_type"],
+        "change_requests": changes[:4000],
+        "preserve_requirements": list(brief.get("preserve_requirements") or []),
+        "style": brief.get("style", ""), "materials": brief.get("materials", ""),
+        "colors": brief.get("colors", ""), "limitations": brief.get("limitations", ""),
+    }
+
+
+def process_message(session_id: str, user_message: str, user_id: str | None = None,
+                    visualization_brief: object = None) -> dict:
     """
     Zpracuje zprávu uživatele — načte session ze Supabase, zavolá agenta,
     uloží nový stav zpět.
@@ -98,11 +155,25 @@ def process_message(session_id: str, user_message: str) -> dict:
         raise KeyError(f"Session '{session_id}' nenalezena")
 
     row = result.data[0]
+    if user_id is not None:
+        owner = sb.table("projects").select("id").eq("id", row["project_id"]).eq("user_id", user_id).execute()
+        if not owner.data:
+            raise KeyError("Session nenalezena")
     model: dict = row["intent_model"]
     conversation: list = row["conversation"]
 
+    brief_context = _canonical_visualization_context(
+        sb, row["project_id"], user_id or "", visualization_brief
+    ) if visualization_brief is not None else None
+    brief_draft = _visualization_brief_draft(
+        sb, row["project_id"], user_id or "", visualization_brief, user_message
+    ) if visualization_brief is not None else None
+
     # 2. Přidat zprávu uživatele a zavolat agenta
-    request_conversation = conversation + [{"role": "user", "content": user_message}]
+    agent_message = user_message
+    if brief_context:
+        agent_message = f"{user_message}\n\n{brief_context}"
+    request_conversation = conversation + [{"role": "user", "content": agent_message}]
     response = call_agent(_client, request_conversation, model)
 
     # 3. Aplikovat patch
@@ -131,10 +202,13 @@ def process_message(session_id: str, user_message: str) -> dict:
             "updated_at": _now(),
         }).eq("id", row["project_id"]).execute()
 
-    return {
+    result = {
         "assistant_message": response.get("assistant_message", ""),
         "intent_model": model,
     }
+    if brief_draft is not None:
+        result["visualization_brief_draft"] = brief_draft
+    return result
 
 
 def get_user_projects(user_id: str) -> list:
@@ -173,7 +247,7 @@ def rename_project(project_id: str, name: str) -> None:
     }).eq("id", project_id).execute()
 
 
-def generate_and_save_image(session_id: str, reference_image_url: str | None = None) -> dict:
+def generate_and_save_image(session_id: str, reference_image_url: str | None = None, user_id: str | None = None) -> dict:
     """
     Sestaví prompt z intent_model, vygeneruje obrázek přes fal.ai a uloží do Supabase.
 
@@ -183,11 +257,15 @@ def generate_and_save_image(session_id: str, reference_image_url: str | None = N
     sb = get_supabase()
 
     # 1. Načíst intent_model ze session
-    result = sb.table("sessions").select("intent_model").eq("id", session_id).execute()
+    result = sb.table("sessions").select("intent_model,project_id").eq("id", session_id).execute()
     if not result.data:
         raise KeyError(f"Session '{session_id}' nenalezena")
 
     intent_model = result.data[0]["intent_model"]
+    if user_id is not None:
+        owner = sb.table("projects").select("id").eq("id", result.data[0]["project_id"]).eq("user_id", user_id).execute()
+        if not owner.data:
+            raise KeyError("Session nenalezena")
 
     # 2. Sestavit prompt a vygenerovat obrázek
     prompt = build_image_prompt(intent_model)
@@ -203,7 +281,7 @@ def generate_and_save_image(session_id: str, reference_image_url: str | None = N
     return {"image_url": image_url, "prompt_used": prompt}
 
 
-def get_session(session_id: str) -> dict:
+def get_session(session_id: str, user_id: str | None = None) -> dict:
     """
     Načte session ze Supabase a extrahuje čitelnou historii konverzace.
 
@@ -216,6 +294,10 @@ def get_session(session_id: str) -> dict:
         raise KeyError(f"Session '{session_id}' nenalezena")
 
     row = result.data[0]
+    if user_id is not None:
+        owner = sb.table("projects").select("id").eq("id", row["project_id"]).eq("user_id", user_id).execute()
+        if not owner.data:
+            raise KeyError("Session nenalezena")
 
     # Extrahovat čitelné zprávy z konverzace (přeskočit init trigger)
     messages = []
