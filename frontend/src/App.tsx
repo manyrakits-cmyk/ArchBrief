@@ -8,7 +8,7 @@ import ModelPanel from './components/ModelPanel'
 import ExportPage from './components/ExportPage'
 import { LogOut, ChevronLeft, Download } from 'lucide-react'
 import { ThemeProvider, ThemeToggle } from './theme'
-import type { PropertyPhoto } from './components/PropertyPhotosPanel'
+import type { OperationIdentity, PropertyPhoto } from './components/PropertyPhotosPanel'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const LS_SESSION = 'archbrief_session_id'
@@ -82,6 +82,7 @@ function AppContent() {
   const visualizationContextRef = useRef<{ projectId: string | null; briefId: string | null; revision: number | null }>({ projectId: null, briefId: null, revision: null })
   const briefChangeVersionRef = useRef(0)
   const generationRequestRef = useRef(0)
+  const generationLockRef = useRef(false)
   const briefStateRef = useRef({ brief, briefDraft, briefHasUnconfirmedChanges })
   visualizationContextRef.current = { projectId, briefId: brief?.id ?? null, revision: brief?.revision ?? null }
   briefStateRef.current = { brief, briefDraft, briefHasUnconfirmedChanges }
@@ -135,6 +136,8 @@ function AppContent() {
     setVisualizationRuns([])
     setSelectedVisualizationRunId(null)
     setIsGenerating(false)
+    generationLockRef.current = false
+    generationRequestRef.current += 1
     visualizationLoadRef.current += 1
     projectLoadRef.current += 1
     idempotencyKeyRef.current = null
@@ -182,9 +185,9 @@ function AppContent() {
       setView('chat')
       if ((data as Record<string, unknown>).project_id) void loadVisualizationData((data as Record<string, unknown>).project_id as string)
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Chyba při vytváření projektu')
+      if (projectLoadRef.current === navigationId) alert(err instanceof Error ? err.message : 'Chyba při vytváření projektu')
     } finally {
-      setIsLoading(false)
+      if (projectLoadRef.current === navigationId) setIsLoading(false)
     }
   }
 
@@ -217,9 +220,9 @@ function AppContent() {
       setView('chat')
       if ((data as Record<string, unknown>).project_id) void loadVisualizationData((data as Record<string, unknown>).project_id as string)
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Chyba při načítání projektu')
+      if (projectLoadRef.current === navigationId) alert(err instanceof Error ? err.message : 'Chyba při načítání projektu')
     } finally {
-      setIsLoading(false)
+      if (projectLoadRef.current === navigationId) setIsLoading(false)
     }
   }
 
@@ -266,7 +269,7 @@ function AppContent() {
 
   function isCurrentVisualizationContext(pid: string, navigationId: number, expected?: { briefId: string; revision: number }) {
     const context = visualizationContextRef.current
-    return projectLoadRef.current === navigationId && (context.projectId === pid || context.projectId === null) &&
+    return projectLoadRef.current === navigationId && (expected ? context.projectId === pid && projectId === pid : (context.projectId === pid || context.projectId === null)) &&
       (!expected || (context.briefId === expected.briefId && context.revision === expected.revision))
   }
 
@@ -316,17 +319,20 @@ function AppContent() {
   async function startVisualization() {
     const currentBrief = briefStateRef.current.brief
     const changeVersion = briefChangeVersionRef.current
-    if (!projectId || !currentBrief || isGenerating || briefStateRef.current.briefHasUnconfirmedChanges) return
+    if (!projectId || !currentBrief || isGenerating || generationLockRef.current || briefStateRef.current.briefHasUnconfirmedChanges) return
     const navigationId = projectLoadRef.current
     const context = { projectId, briefId: currentBrief.id, revision: currentBrief.revision }
     const generationRequestId = ++generationRequestRef.current
+    generationLockRef.current = true
     setIsGenerating(true); setImageError(null)
     try {
       const savedKey = safeGet(briefKey(context.projectId, context.briefId))
       const idempotencyKey = idempotencyKeyRef.current ?? savedKey ?? crypto.randomUUID()
       idempotencyKeyRef.current = idempotencyKey
       if (briefChangeVersionRef.current !== changeVersion || briefStateRef.current.briefHasUnconfirmedChanges || briefStateRef.current.brief?.id !== context.briefId || briefStateRef.current.brief?.revision !== context.revision) return
-      const res = await fetch(`${API}/api/projects/${context.projectId}/visualizations`, { method: 'POST', headers: await authHeaders(), body: JSON.stringify({ brief_id: context.briefId, idempotency_key: idempotencyKey }) })
+      const headers = await authHeaders()
+      if (!isCurrentVisualizationContext(context.projectId, navigationId, context) || briefChangeVersionRef.current !== changeVersion || briefStateRef.current.briefHasUnconfirmedChanges || generationRequestRef.current !== generationRequestId) return
+      const res = await fetch(`${API}/api/projects/${context.projectId}/visualizations`, { method: 'POST', headers, body: JSON.stringify({ brief_id: context.briefId, idempotency_key: idempotencyKey }) })
       const data = await res.json() as { error?: string; status?: string; output_storage_key?: string }
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
       if (!isCurrentVisualizationContext(context.projectId, navigationId, context) || briefChangeVersionRef.current !== changeVersion) return
@@ -346,7 +352,7 @@ function AppContent() {
     } catch (e) {
       if (isCurrentVisualizationContext(context.projectId, navigationId, context) && briefChangeVersionRef.current === changeVersion) setImageError(e instanceof Error ? e.message : 'Návrh se nepodařilo spustit.')
     } finally {
-      if (generationRequestRef.current === generationRequestId) setIsGenerating(false)
+      if (generationRequestRef.current === generationRequestId) { generationLockRef.current = false; setIsGenerating(false) }
     }
   }
 
@@ -359,6 +365,19 @@ function AppContent() {
     const timer = window.setInterval(() => { void loadVisualizationData(projectId) }, 60_000)
     return () => window.clearInterval(timer)
   }, [projectId, brief?.id])
+
+  function operationIdentity(): OperationIdentity {
+    const currentBrief = briefStateRef.current.brief
+    return { projectId: projectId!, navigationId: projectLoadRef.current, briefId: currentBrief?.id ?? null, revision: currentBrief?.revision ?? null, draftVersion: briefChangeVersionRef.current }
+  }
+
+  function isCurrentChildOperation(operation: OperationIdentity, expectedProjectId = projectId) {
+    const currentBrief = briefStateRef.current.brief
+    return Boolean(expectedProjectId && operation.projectId === expectedProjectId && projectId === expectedProjectId &&
+      operation.navigationId === projectLoadRef.current &&
+      (operation.briefId == null || (currentBrief?.id === operation.briefId && currentBrief.revision === operation.revision)) &&
+      (operation.draftVersion == null || operation.draftVersion === briefChangeVersionRef.current))
+  }
 
   // Odeslání zprávy v chatu
   async function sendMessage(text: string) {
@@ -521,13 +540,12 @@ function AppContent() {
             {...(AB001_UI_ENABLED ? {
               api: API, projectId, headers: authHeaders, photos, brief, briefDraft,
               briefHasUnconfirmedChanges,
-              onPhotosChange: (next: PropertyPhoto[]) => {
-                const navigationId = projectLoadRef.current
-                if (projectId && isCurrentVisualizationContext(projectId, navigationId)) setPhotos(next)
+              operationIdentity,
+              onPhotosChange: (next: PropertyPhoto[], operation) => {
+                if (isCurrentChildOperation(operation)) setPhotos(next)
               },
-              onBriefConfirmed: (next: typeof brief) => {
-                const navigationId = projectLoadRef.current
-                if (projectId && isCurrentVisualizationContext(projectId, navigationId) && next) {
+              onBriefConfirmed: (next: typeof brief, operation) => {
+                if (operation && isCurrentChildOperation(operation) && next) {
                   briefChangeVersionRef.current += 1
                   setBrief(next); setBriefDraft(null); setBriefHasUnconfirmedChanges(false)
                 }
@@ -537,7 +555,7 @@ function AppContent() {
               },
               onBriefDraftChange: next => {
                 setBriefDraft(next)
-                if (!briefStateRef.current.briefHasUnconfirmedChanges) markBriefChangeStarted()
+                markBriefChangeStarted()
               },
               onBriefReverted: revertBriefChanges,
               onStartVisualization: () => void startVisualization()

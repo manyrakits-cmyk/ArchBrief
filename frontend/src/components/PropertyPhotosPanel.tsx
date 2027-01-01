@@ -1,15 +1,26 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, Trash2 } from 'lucide-react'
 
 export interface PropertyPhoto { id: string; view_type: 'interior' | 'exterior'; caption?: string; width?: number; height?: number; signed_url?: string | null }
-interface Props { api: string; projectId: string; headers: () => Promise<Record<string, string>>; photos: PropertyPhoto[]; onChange: (photos: PropertyPhoto[]) => void }
+export interface OperationIdentity { projectId: string; navigationId: number; briefId?: string | null; revision?: number | null; draftVersion?: number }
+interface Props { api: string; projectId: string; headers: () => Promise<Record<string, string>>; photos: PropertyPhoto[]; operationIdentity: () => OperationIdentity; onChange: (photos: PropertyPhoto[], operation: OperationIdentity) => void }
 
-export default function PropertyPhotosPanel({ api, projectId, headers, photos, onChange }: Props) {
+export default function PropertyPhotosPanel({ api, projectId, headers, photos, operationIdentity, onChange }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const [viewType, setViewType] = useState<'interior' | 'exterior'>('interior')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const navigationId = operationIdentity().navigationId
+  useEffect(() => { setBusy(false); setError(null) }, [projectId, navigationId])
+  function isCurrent(operation: OperationIdentity) {
+    const current = operationIdentity()
+    return current.projectId === operation.projectId && current.navigationId === operation.navigationId &&
+      (operation.briefId == null || (current.briefId === operation.briefId && current.revision === operation.revision)) &&
+      (operation.draftVersion == null || current.draftVersion === operation.draftVersion)
+  }
   async function upload(file: File) {
+    const operation = operationIdentity()
+    const operationPhotos = photos
     setBusy(true); setError(null)
     try {
       const h = await headers(); delete h['Content-Type']
@@ -17,13 +28,18 @@ export default function PropertyPhotosPanel({ api, projectId, headers, photos, o
       const response = await fetch(`${api}/api/projects/${projectId}/images`, { method: 'POST', headers: h, body })
       const data = await response.json() as PropertyPhoto & { error?: string }
       if (!response.ok) throw new Error(data.error ?? 'Fotografii se nepodařilo nahrát.')
-      onChange([...photos, data])
-    } catch (e) { setError(e instanceof Error ? e.message : 'Fotografii se nepodařilo nahrát.') } finally { setBusy(false) }
+      onChange([...operationPhotos, data], operation)
+    } catch (e) { if (isCurrent(operation)) setError(e instanceof Error ? e.message : 'Fotografii se nepodařilo nahrát.') } finally { if (isCurrent(operation)) setBusy(false) }
   }
   async function remove(id: string) {
-    const response = await fetch(`${api}/api/projects/${projectId}/images/${id}`, { method: 'DELETE', headers: await headers() })
-    if (response.ok) onChange(photos.filter(photo => photo.id !== id))
-    else setError('Fotografii se nepodařilo odstranit; zkuste to znovu.')
+    const operation = operationIdentity()
+    const operationPhotos = photos
+    setBusy(true); setError(null)
+    try {
+      const response = await fetch(`${api}/api/projects/${projectId}/images/${id}`, { method: 'DELETE', headers: await headers() })
+      if (response.ok) onChange(operationPhotos.filter(photo => photo.id !== id), operation)
+      else if (isCurrent(operation)) setError('Fotografii se nepodařilo odstranit; zkuste to znovu.')
+    } catch (e) { if (isCurrent(operation)) setError(e instanceof Error ? e.message : 'Fotografii se nepodařilo odstranit.') } finally { if (isCurrent(operation)) setBusy(false) }
   }
   return <section className="surface rounded-xl p-3 border border-subtle" aria-labelledby="property-photos-heading">
     <h3 id="property-photos-heading" className="text-sm font-semibold text-primary">Fotografie nemovitosti</h3>

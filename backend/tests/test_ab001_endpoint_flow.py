@@ -147,12 +147,18 @@ def test_real_endpoints_cover_photo_chat_reconfirm_run_history_and_delete(monkey
         assert run.status_code == 202
         assert "dřevěná fasáda" in run.get_json()["prompt_snapshot"]
         assert "bílou" in run.get_json()["prompt_snapshot"]
-        assert submit.call_count == 1 and urlopen.call_count == 1
+        same = client.post("/api/projects/p/visualizations", json={"brief_id": revised.get_json()["id"], "idempotency_key": "flow-1"}, headers=headers)
+        assert same.status_code == 202 and same.get_json()["id"] == run.get_json()["id"]
+        second = client.post("/api/projects/p/visualizations", json={"brief_id": revised.get_json()["id"], "idempotency_key": "flow-2"}, headers=headers)
+        assert second.status_code == 202 and second.get_json()["id"] != run.get_json()["id"]
+        assert submit.call_count == 2 and urlopen.call_count == 2
         history = client.get("/api/projects/p/visualizations", headers=headers)
-        assert history.status_code == 200 and len(history.get_json()) == 1
+        assert history.status_code == 200 and len(history.get_json()) == 2
         assert history.get_json()[0]["result_url"].startswith("https://local.invalid/signed/")
         foreign = client.get("/api/projects/p/visualizations", headers={"Authorization": "Bearer other-token"})
         assert foreign.status_code == 404
         deleted = client.delete(f"/api/projects/p/visualizations/{run.get_json()['id']}", headers=headers)
         assert deleted.status_code == 200
+        deleted_second = client.delete(f"/api/projects/p/visualizations/{second.get_json()['id']}", headers=headers)
+        assert deleted_second.status_code == 200
         assert client.get("/api/projects/p/visualizations", headers=headers).get_json() == []

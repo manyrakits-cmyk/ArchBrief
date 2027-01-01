@@ -110,3 +110,25 @@ V tomto běhu prošlo: `.venv/bin/pytest -q` — **68 testů**; import serveru �
 **prošel**; `git diff --check` — **prošel**. Browserový průchod nebyl vydáván
 za provedený. Po tomto běhu následuje nezávislá kontrola, nikoli automatické
 nasazení.
+
+## Oponentura souběhů — stav po tomto kole
+
+Identita frontendové operace se zachytí před prvním `await` a obsahuje projekt,
+navigační generaci, potvrzený brief/revizi a verzi draftu. App ji předává
+fotografickému panelu a panelu briefu; pozdní success/error/finally se zahodí
+při změně kontextu. Potvrzení kontroluje identitu po získání auth hlaviček i po
+POST. Formulář zůstává editovatelný, ale odpověď po novější změně draftu se
+odmítne a nový draft zůstane viditelný. Generování má zámek proti dvojkliku a
+před POST znovu ověřuje kontext, revizi, verzi draftu, blokaci a token.
+
+Řízený DOM test přímo renderuje skutečný `VisualizationBriefPanel` a zadržuje
+auth hlavičky i odpověď: ověřuje editaci během potvrzení, odmítnutí staré
+odpovědi, zachování novějšího draftu a jeden požadavek při dvojkliku. Propojený
+endpointový test ověřuje dvě úspěšné varianty (`flow-1`, `flow-2`) a opakování
+`flow-1` bez druhého provider call, prompt potvrzené revize, signed URL,
+historii, smazání a cizího uživatele.
+
+Záměrně není vydáváno za ověřené: browserový desktop/mobilní průchod, témata a
+focus/klávesnice mimo DOM/jsdom testy, A→B→A v celém skutečném App shellu,
+živá Supabase DB/RLS, živý storage, expirace signed URL a skutečný provider.
+Migrace nebyla spuštěna, ostré klíče ani placená volání nebyly použity.
