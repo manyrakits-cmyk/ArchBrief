@@ -203,6 +203,21 @@ def test_foreign_provider_or_model_blocks_before_provider(approved, monkeypatch)
     provider.assert_not_called()
 
 
+@pytest.mark.parametrize("provider,model", [
+    ("fal", "fal-ai/flux/dev/image-to-image"),
+    ("test", "not-mock-v1"),
+])
+def test_test_mode_requires_exact_local_provider_and_model(approved, monkeypatch, provider, model):
+    monkeypatch.setenv("ARCHBRIEF_TEST_MODE", "1")
+    monkeypatch.setenv("ARCHBRIEF_ENV", "test")
+    monkeypatch.setenv("AB001_APPROVED_PROVIDER", provider)
+    monkeypatch.setenv("AB001_APPROVED_MODEL", model)
+    with patch.object(runs, "generate_image") as paid_or_wrong_adapter, \
+            pytest.raises(runs.GenerationBlocked, match="(?i)test|adaptér|parametr"):
+        runs.start_run(SB(), "p", "a", "b", f"wrong-{provider}-{model}")
+    paid_or_wrong_adapter.assert_not_called()
+
+
 def test_get_failure_keeps_real_request_id_and_unknown_state(approved, monkeypatch):
     class Request:
         request_id = "remote-request-get-failed"

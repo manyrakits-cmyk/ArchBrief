@@ -16,8 +16,10 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from image_generator import generate_image_with_request, image_seed, submit_image_request, resolve_image_request
+from image_generator import (generate_image_with_request, generate_test_image,
+                             image_seed, submit_image_request, resolve_image_request)
 from image_generator import IMAGE_TO_IMAGE_MODEL
+from test_mode import is_test_mode
 from visualization_brief import brief_prompt
 
 
@@ -52,6 +54,8 @@ def _authorized_budget() -> bool:
         return False
     provider = os.getenv("AB001_APPROVED_PROVIDER", "").strip()
     model = os.getenv("AB001_APPROVED_MODEL", "").strip()
+    if is_test_mode() and (provider != "test" or model != "mock-v1"):
+        return False
     adapter_matches_model = (
         provider != "fal" or model == IMAGE_TO_IMAGE_MODEL
     )
@@ -134,6 +138,10 @@ def _validate_adapter_policy() -> None:
     provider = os.getenv("AB001_APPROVED_PROVIDER", "").strip()
     model = os.getenv("AB001_APPROVED_MODEL", "").strip()
     test_adapter = os.getenv("AB001_TEST_ADAPTER", "false").lower() == "true"
+    if is_test_mode():
+        if not (test_adapter and provider == "test" and model == "mock-v1"):
+            raise GenerationBlocked("Testovací režim vyžaduje adaptér test/mock-v1.")
+        return
     if provider == "fal":
         if model != IMAGE_TO_IMAGE_MODEL or generate_image is not generate_image_with_request:
             raise GenerationBlocked("Adaptér neodpovídá schválenému provideru/modelu.")
@@ -145,6 +153,15 @@ def _provider_submission(prompt: str, source_url: str, seed: int) -> tuple[str, 
     # The text-mode URL adapter is intentionally not used here. The dedicated
     # adapter returns the provider's real request id; it never manufactures an
     # id from the output URL.
+    if is_test_mode():
+        # The policy has already rejected every other test-mode configuration.
+        # Keep this branch explicit so a changed adapter seam cannot silently
+        # turn a test run into a paid provider call.
+        if (os.getenv("AB001_APPROVED_PROVIDER", "").strip() != "test"
+                or os.getenv("AB001_APPROVED_MODEL", "").strip() != "mock-v1"):
+            raise GenerationBlocked("Testovací režim odmítá neschválený adaptér.")
+        result = generate_test_image(prompt, source_url, seed)
+        return str(result["request_id"]), result["output"], False
     if generate_image is generate_image_with_request:
         request = submit_image_request(prompt, source_url, seed)
         request_id = getattr(request, "request_id", None)
