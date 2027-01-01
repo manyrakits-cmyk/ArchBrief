@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -27,6 +28,25 @@ def test_railway_environment_rejects_test_mode(monkeypatch):
         test_mode.ensure_not_on_railway()
 
 
+@pytest.mark.parametrize("railway_var", ["RAILWAY_ENVIRONMENT", "RAILWAY_PROJECT_ID"])
+def test_server_import_fails_before_start_on_railway_in_isolated_process(railway_var):
+    env = os.environ.copy()
+    env.update({
+        "ARCHBRIEF_TEST_MODE": "1",
+        "ARCHBRIEF_ENV": "test",
+        railway_var: "",
+        "PYTHONPATH": str(Path(__file__).parents[1]),
+    })
+    result = subprocess.run(
+        [sys.executable, "-c", "import server"],
+        cwd=Path(__file__).parents[1], env=env,
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode != 0
+    assert "Railway" in (result.stdout + result.stderr)
+    assert "ARCHBRIEF_TEST_MODE" in (result.stdout + result.stderr)
+
+
 def test_placeholder_is_a_repository_jpeg():
     path = Path(__file__).parents[1] / "test_assets" / "placeholder.jpg"
     assert path.is_file()
@@ -47,9 +67,44 @@ def test_placeholder_endpoint_exists_only_in_test_mode(monkeypatch):
     assert response.data.startswith(b"\xff\xd8")
 
 
+def test_generate_image_endpoint_uses_test_asset_and_never_paid_boundary(monkeypatch):
+    from io import BytesIO
+    from unittest.mock import patch
+    from types import SimpleNamespace
+    from PIL import Image
+    from test_ab001_endpoint_flow import DB
+    import agent
+    import image_generator
+    import server
+
+    db = DB()
+    monkeypatch.setenv("ARCHBRIEF_TEST_MODE", "1")
+    monkeypatch.setenv("ARCHBRIEF_ENV", "test")
+    with patch.object(server, "_require_auth", return_value=(SimpleNamespace(id="u"), None)), \
+            patch.object(agent, "get_supabase", return_value=db), \
+            patch.object(image_generator.fal_client, "run", side_effect=AssertionError("fal boundary called")), \
+            patch("urllib.request.urlopen", side_effect=AssertionError("network boundary called")):
+        response = server.app.test_client().post(
+            "/api/generate-image", json={"session_id": "s"},
+            headers={"Authorization": "Bearer external-double"},
+        )
+
+    assert response.status_code == 200
+    assert response.get_json()["image_url"] == "/api/test-assets/placeholder.jpg"
+    asset = server.app.test_client().get(response.get_json()["image_url"])
+    assert asset.status_code == 200
+    assert asset.mimetype == "image/jpeg"
+    assert asset.data.startswith(b"\xff\xd8")
+    with Image.open(BytesIO(asset.data)) as image:
+        assert image.format == "JPEG"
+        image.verify()
+
+
 def test_ab001_uses_local_adapter_and_persists_placeholder(monkeypatch):
     from test_ab001_visualization_runs import SB
     import visualization_runs as runs
+    import image_generator
+    from unittest.mock import patch
 
     values = {
         "ARCHBRIEF_TEST_MODE": "1", "ARCHBRIEF_ENV": "test",
@@ -61,9 +116,18 @@ def test_ab001_uses_local_adapter_and_persists_placeholder(monkeypatch):
     }
     for key, value in values.items():
         monkeypatch.setenv(key, value)
-    result = runs.start_run(SB(), "p", "a", "b", "local-adapter")
+    sb = SB()
+    with patch.object(image_generator.fal_client, "run", side_effect=AssertionError("fal boundary called")), \
+            patch.object(image_generator.fal_client, "submit", side_effect=AssertionError("fal boundary called")), \
+            patch.object(runs.urllib.request, "urlopen", side_effect=AssertionError("download boundary called")):
+        result = runs.start_run(sb, "p", "a", "b", "local-adapter")
     assert result["status"] == "completed"
     assert result["provider_request_id"].startswith("test:mock-v1:")
+    assert sb.storage.uploaded == [(
+        f"visualizations/{result['id']}/result.jpg",
+        test_mode.placeholder_bytes(),
+    )]
+    assert sb.storage.uploaded[0][1].startswith(b"\xff\xd8")
 
 
 def test_fake_agent_returns_ordered_patches(monkeypatch):
@@ -71,21 +135,26 @@ def test_fake_agent_returns_ordered_patches(monkeypatch):
     monkeypatch.setenv("ARCHBRIEF_ENV", "test")
     import agent
     agent = importlib.reload(agent)
-    model = {"project": {}, "site": {}, "program": {"spaces": []}}
-    first = agent.call_agent(agent._client, [{"role": "user", "content": "init"}], model)
-    second = agent.call_agent(agent._client, [
-        {"role": "user", "content": "init"},
-        {"role": "assistant", "content": "{}"},
-        {"role": "user", "content": "pokoj"},
-    ], model)
-    third = agent.call_agent(agent._client, [
-        {"role": "user", "content": "init"},
-        {"role": "assistant", "content": "{}"},
-        {"role": "user", "content": "pokoj"},
-        {"role": "assistant", "content": "{}"},
-        {"role": "user", "content": "díky"},
-    ], model)
-    assert first["intent_model_update"] == {"project": {"type": "rekonstrukce bytu"}, "site": {"location": "Testov"}}
-    assert second["intent_model_update"]["program"]["spaces"] == [{"id": "obyvak", "name": "Obývák", "area_target": 25}]
-    assert third["intent_model_update"] == {}
-    assert first["assistant_message"].startswith("Testovací odpověď č. 1.")
+    try:
+        model = {"project": {}, "site": {}, "program": {"spaces": []}}
+        first = agent.call_agent(agent._client, [{"role": "user", "content": "init"}], model)
+        second = agent.call_agent(agent._client, [
+            {"role": "user", "content": "init"},
+            {"role": "assistant", "content": "{}"},
+            {"role": "user", "content": "pokoj"},
+        ], model)
+        third = agent.call_agent(agent._client, [
+            {"role": "user", "content": "init"},
+            {"role": "assistant", "content": "{}"},
+            {"role": "user", "content": "pokoj"},
+            {"role": "assistant", "content": "{}"},
+            {"role": "user", "content": "díky"},
+        ], model)
+        assert first["intent_model_update"] == {"project": {"type": "rekonstrukce bytu"}, "site": {"location": "Testov"}}
+        assert second["intent_model_update"]["program"]["spaces"] == [{"id": "obyvak", "name": "Obývák", "area_target": 25}]
+        assert third["intent_model_update"] == {}
+        assert first["assistant_message"].startswith("Testovací odpověď č. 1.")
+    finally:
+        monkeypatch.delenv("ARCHBRIEF_TEST_MODE", raising=False)
+        monkeypatch.delenv("ARCHBRIEF_ENV", raising=False)
+        importlib.reload(agent)
