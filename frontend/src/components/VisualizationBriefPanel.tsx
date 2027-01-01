@@ -31,8 +31,8 @@ export default function VisualizationBriefPanel({ api, projectId, headers, photo
   }, [draft])
 
   function bumpDraftVersion() { draftVersionRef.current += 1 }
-  function draftValue(nextChanges = changes, nextPreserve = preserve): Draft {
-    return { source_image_id: source, view_type: view, change_requests: nextChanges, preserve_requirements: nextPreserve.split(',').map(x => x.trim()).filter(Boolean) }
+  function draftValue(nextChanges = changes, nextPreserve = preserve, nextSource = source, nextView = view): Draft {
+    return { source_image_id: nextSource, view_type: nextView, change_requests: nextChanges, preserve_requirements: nextPreserve.split(',').map(x => x.trim()).filter(Boolean) }
   }
   function markEdited() { bumpDraftVersion(); setEditing(true); onEditStateChange?.(true); onDraftChange?.(draftValue()) }
   function updateDraft(next: Draft) { bumpDraftVersion(); onEditStateChange?.(true); onDraftChange?.(next) }
@@ -74,8 +74,8 @@ export default function VisualizationBriefPanel({ api, projectId, headers, photo
     {draft && <p className="text-xs text-secondary mt-2">Rozhovor navrhl změnu zadání. Zkontrolujte ji a potvrďte novou revizi; bez potvrzení se nepoužije.</p>}
     {brief && !editing && <div className="text-xs text-secondary mt-2"><p><CheckCircle2 size={14} className="inline mr-1 text-green-500" />Potvrzená revize {brief.revision}</p><p className="mt-1">Změny: {brief.change_requests || 'neuvedeny'}</p><p>Zachovat: {brief.preserve_requirements.join(', ') || 'neuvedeno'}</p><button type="button" className="header-action rounded px-2 py-1 mt-2" onClick={markEdited}>Upravit a znovu potvrdit</button></div>}
     {editing && <div className="space-y-2 mt-2">
-      <label className="block text-xs text-secondary">Výchozí fotografie<select aria-label="Výchozí fotografie" value={source} onChange={e => { setSource(e.target.value); updateDraft(draftValue()) }} className="input-token rounded p-1 ml-2">{photos.map(photo => <option key={photo.id} value={photo.id}>{photo.view_type === 'interior' ? 'Interiér' : 'Exteriér'} · {photo.id.slice(0, 8)}</option>)}</select></label>
-      <label className="block text-xs text-secondary">Pohled<select aria-label="Pohled návrhu" value={view} onChange={e => { const next = e.target.value as 'interior' | 'exterior'; setView(next); updateDraft({ ...draftValue(), view_type: next }) }} className="input-token rounded w-full p-2 text-xs"><option value="interior">Interiér</option><option value="exterior">Exteriér</option></select></label>
+      <label className="block text-xs text-secondary">Výchozí fotografie<select aria-label="Výchozí fotografie" value={source} onChange={e => { const next = e.target.value; setSource(next); updateDraft(draftValue(changes, preserve, next)) }} className="input-token rounded p-1 ml-2">{photos.map(photo => <option key={photo.id} value={photo.id}>{photo.view_type === 'interior' ? 'Interiér' : 'Exteriér'} · {photo.id.slice(0, 8)}</option>)}</select></label>
+      <label className="block text-xs text-secondary">Pohled<select aria-label="Pohled návrhu" value={view} onChange={e => { const next = e.target.value as 'interior' | 'exterior'; setView(next); updateDraft(draftValue(changes, preserve, source, next)) }} className="input-token rounded w-full p-2 text-xs"><option value="interior">Interiér</option><option value="exterior">Exteriér</option></select></label>
       <textarea aria-label="Požadované změny" value={changes} onChange={e => { setChanges(e.target.value); updateDraft(draftValue(e.target.value)) }} placeholder="Co změnit…" className="input-token rounded w-full p-2 text-xs" rows={2} />
       <input aria-label="Zachovat" value={preserve} onChange={e => { setPreserve(e.target.value); updateDraft(draftValue(changes, e.target.value)) }} placeholder="Zachovat, oddělené čárkou" className="input-token rounded w-full p-2 text-xs" />
       <div className="flex gap-2"><button type="button" disabled={busy || !source} onClick={() => void confirm()} className="accent-button rounded px-3 py-2 text-xs">{busy ? 'Potvrzuji…' : 'Potvrdit zadání'}</button>{brief && <button type="button" disabled={busy} onClick={revert} className="header-action rounded px-3 py-2 text-xs">Zrušit změny</button>}</div>

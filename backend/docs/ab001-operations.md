@@ -132,3 +132,32 @@ Záměrně není vydáváno za ověřené: browserový desktop/mobilní průchod
 focus/klávesnice mimo DOM/jsdom testy, A→B→A v celém skutečném App shellu,
 živá Supabase DB/RLS, živý storage, expirace signed URL a skutečný provider.
 Migrace nebyla spuštěna, ostré klíče ani placená volání nebyly použity.
+
+## Oponentura osmého kola — výsledek navazujícího kola
+
+Opraven byl skutečný obousměrný tok výchozí fotografie: změna selectu předává
+do `onDraftChange` novou hodnotu `source_image_id`, takže potvrzovací POST už
+nemůže sestavit payload ze starého closure stavu. Regresní test vede přes
+produkční `ModelPanel` a `VisualizationBriefPanel`, kontroluje viditelný druhý
+výběr, draft, POST payload a výslednou potvrzenou revizi.
+
+Fotografické uploady a mazání už nejsou podmíněné `briefId`, `revision` ani
+`draftVersion`. Každá fotografická operace má vlastní pořadí a akci; stále se
+kontroluje projekt a navigační generace. App aplikuje upload jako funkční
+append a mazání jako funkční filter, takže starý snapshot seznamu nepřepíše
+mezikrok novější operace. Starý success, error i `finally` proto nemohou
+změnit nový pohled ani jeho busy stav.
+
+### Kritéria A–F
+
+| Kritérium | Stav | Přesný důkaz / mezera |
+|---|---|---|
+| A. Druhá fotografie přes produkční rodič–dítě tok | **splněno** | `frontend/src/test/ab001-flow.test.tsx`, test `connects the second-photo selection through the production parent callback into confirmation`: 1 test, ověření `photo-b`, POST `source_image_id`, potvrzená revize 2. Test je cílený na původní stale-source regresi; starou verzi jsme znovu nespouštěli jako samostatný checkout. |
+| B. Zadržený upload/mazání, brief, chyba, A→B→A a souběh | **nesplněno** | Prošlo pokrytí upload success po změně draftu, aktuální chyby a starého navigation `finally` proti nové operaci. Chybí plná řízená DOM kontrola skutečného App, samostatný zadržený delete success/error a návrat A→B→A s dokončením obou operací. |
+| C. Řízená DOM kontrola skutečného App | **nesplněno** | Komponentové testy neprohlašuji za App důkaz. Chybí ověření authHeaders před starým generovacím POST, dvojité generace v App, dalšího klíče, starého chatu, A→B→A potvrzení/fotografií/generování, running/unknown bez nového účtování a expirované URL. Browser není uváděn jako důvod; tyto testy nebyly doplněny. |
+| D. Propojený endpointový adaptér | **splněno** | `backend/tests/test_ab001_endpoint_flow.py::test_real_endpoints_cover_photo_chat_reconfirm_run_history_and_delete`: 1 test, upload, dvě varianty, opakovaný klíč bez druhého provider call, potvrzený prompt/revize, signed URL, historie, soft-delete, cizí uživatel. Externí provider/download jsou mockované; aplikační adaptér a endpointy skutečné. |
+| E. Odpověď na nálezy a bezpečnostní sebekontrola | **splněno** | Opravené nálezy jsou výše a v implementaci; vlastnictví projektu/fotografií/běhů, private storage, signed URL, tombstone náklady a unknown retry jsou popsány a kryty zdrojovými/mock testy. Živá DB/RLS/storage/provider a nezávislá oponentura zůstávají samostatné brány. |
+| F. Kontroly a dokumentace | **splněno** | Backend `.venv/bin/pytest -q`: **68 passed, 1 DeprecationWarning**; import serveru: **prošel**; frontend `npm --cache /tmp/npm-cache test -- --run`: **36 passed / 5 souborů**; build: **prošel**; `git diff --check`: **prošel**. Browser, mobil, témata, živá DB/RLS/storage/provider a živá expirace URL: **neověřeno**. |
+
+Toto kolo neautorizuje merge, deploy ani produkční aktivaci. Nebyly použity
+ostré klíče, placená volání, živá migrace ani změna konfigurace.

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, Trash2 } from 'lucide-react'
 
 export interface PropertyPhoto { id: string; view_type: 'interior' | 'exterior'; caption?: string; width?: number; height?: number; signed_url?: string | null }
-export interface OperationIdentity { projectId: string; navigationId: number; briefId?: string | null; revision?: number | null; draftVersion?: number }
+export interface OperationIdentity { projectId: string; navigationId: number; briefId?: string | null; revision?: number | null; draftVersion?: number; photoOperationId?: number; photoAction?: 'upload' | 'remove'; photoId?: string }
 interface Props { api: string; projectId: string; headers: () => Promise<Record<string, string>>; photos: PropertyPhoto[]; operationIdentity: () => OperationIdentity; onChange: (photos: PropertyPhoto[], operation: OperationIdentity) => void }
 
 export default function PropertyPhotosPanel({ api, projectId, headers, photos, operationIdentity, onChange }: Props) {
@@ -10,16 +10,16 @@ export default function PropertyPhotosPanel({ api, projectId, headers, photos, o
   const [viewType, setViewType] = useState<'interior' | 'exterior'>('interior')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const photoOperationRef = useRef(0)
   const navigationId = operationIdentity().navigationId
   useEffect(() => { setBusy(false); setError(null) }, [projectId, navigationId])
   function isCurrent(operation: OperationIdentity) {
     const current = operationIdentity()
     return current.projectId === operation.projectId && current.navigationId === operation.navigationId &&
-      (operation.briefId == null || (current.briefId === operation.briefId && current.revision === operation.revision)) &&
-      (operation.draftVersion == null || current.draftVersion === operation.draftVersion)
+      operation.photoOperationId === photoOperationRef.current
   }
   async function upload(file: File) {
-    const operation = operationIdentity()
+    const operation = { ...operationIdentity(), photoOperationId: ++photoOperationRef.current, photoAction: 'upload' as const }
     const operationPhotos = photos
     setBusy(true); setError(null)
     try {
@@ -28,11 +28,11 @@ export default function PropertyPhotosPanel({ api, projectId, headers, photos, o
       const response = await fetch(`${api}/api/projects/${projectId}/images`, { method: 'POST', headers: h, body })
       const data = await response.json() as PropertyPhoto & { error?: string }
       if (!response.ok) throw new Error(data.error ?? 'Fotografii se nepodařilo nahrát.')
-      onChange([...operationPhotos, data], operation)
+      if (isCurrent(operation)) onChange([...operationPhotos, data], operation)
     } catch (e) { if (isCurrent(operation)) setError(e instanceof Error ? e.message : 'Fotografii se nepodařilo nahrát.') } finally { if (isCurrent(operation)) setBusy(false) }
   }
   async function remove(id: string) {
-    const operation = operationIdentity()
+    const operation = { ...operationIdentity(), photoOperationId: ++photoOperationRef.current, photoAction: 'remove' as const, photoId: id }
     const operationPhotos = photos
     setBusy(true); setError(null)
     try {

@@ -373,10 +373,11 @@ function AppContent() {
 
   function isCurrentChildOperation(operation: OperationIdentity, expectedProjectId = projectId) {
     const currentBrief = briefStateRef.current.brief
+    const photoOperation = operation.photoOperationId !== undefined
     return Boolean(expectedProjectId && operation.projectId === expectedProjectId && projectId === expectedProjectId &&
       operation.navigationId === projectLoadRef.current &&
-      (operation.briefId == null || (currentBrief?.id === operation.briefId && currentBrief.revision === operation.revision)) &&
-      (operation.draftVersion == null || operation.draftVersion === briefChangeVersionRef.current))
+      (photoOperation || (operation.briefId == null || (currentBrief?.id === operation.briefId && currentBrief.revision === operation.revision))) &&
+      (photoOperation || (operation.draftVersion == null || operation.draftVersion === briefChangeVersionRef.current)))
   }
 
   // Odeslání zprávy v chatu
@@ -542,7 +543,13 @@ function AppContent() {
               briefHasUnconfirmedChanges,
               operationIdentity,
               onPhotosChange: (next: PropertyPhoto[], operation) => {
-                if (isCurrentChildOperation(operation)) setPhotos(next)
+                if (!isCurrentChildOperation(operation)) return
+                const uploaded = next[next.length - 1]
+                setPhotos(previous => operation.photoAction === 'upload' && uploaded
+                  ? previous.some(photo => photo.id === uploaded.id) ? previous : [...previous, uploaded]
+                  : operation.photoAction === 'remove' && operation.photoId
+                    ? previous.filter(photo => photo.id !== operation.photoId)
+                    : next)
               },
               onBriefConfirmed: (next: typeof brief, operation) => {
                 if (operation && isCurrentChildOperation(operation) && next) {
