@@ -362,6 +362,15 @@ def generate_image_with_request(
     }
 
 
+def generate_test_image(prompt: str, reference_image_url: str, seed: int | None = None) -> dict:
+    """Local AB-001 adapter; it never contacts fal.ai or downloads a URL."""
+    from test_mode import placeholder_bytes
+    if not reference_image_url:
+        raise ValueError("AB-001 vyžaduje soukromý podklad")
+    request_id = f"test:mock-v1:{seed if seed is not None else 'none'}"
+    return {"provider": "test", "request_id": request_id, "output": placeholder_bytes()}
+
+
 def submit_image_request(
     prompt: str,
     reference_image_url: str,

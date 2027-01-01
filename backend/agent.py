@@ -19,11 +19,41 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from archbrief_cli import EMPTY_MODEL, apply_patch, call_agent  # noqa: E402
 from supabase_client import get_supabase
 from image_generator import build_image_prompt, generate_image, image_seed
+from test_mode import is_test_mode
 
-_client = anthropic.Anthropic(
+
+class _TestMessage:
+    def __init__(self, text: str):
+        self.content = [type("Block", (), {"text": text})()]
+
+
+class _TestMessages:
+    def create(self, *, messages, **_kwargs):
+        # The init trigger is the first deterministic turn. Subsequent turns
+        # are counted from the complete conversation, just like production.
+        user_turn = sum(1 for message in messages if message.get("role") == "user")
+        patch = {}
+        if user_turn == 1:
+            patch = {"project": {"type": "rekonstrukce bytu"},
+                     "site": {"location": "Testov"}}
+        elif user_turn == 2:
+            patch = {"program": {"spaces": [{
+                "id": "obyvak", "name": "Obývák", "area_target": 25,
+            }]}}
+        body = {
+            "assistant_message": f"Testovací odpověď č. {user_turn}. Jaký typ stavby plánujete?",
+            "intent_model_update": patch,
+        }
+        return _TestMessage(json.dumps(body, ensure_ascii=False))
+
+
+class _TestAnthropicClient:
+    messages = _TestMessages()
+
+_client = (_TestAnthropicClient() if is_test_mode() else anthropic.Anthropic(
     timeout=anthropic.Timeout(90.0, connect=10.0),
     max_retries=0,
-)
+))
 _INIT_TRIGGER = "Zahájení rozhovoru. Představ se a polož první otázku."
 
 
@@ -269,7 +299,10 @@ def generate_and_save_image(session_id: str, reference_image_url: str | None = N
 
     # 2. Sestavit prompt a vygenerovat obrázek
     prompt = build_image_prompt(intent_model)
-    image_url = generate_image(prompt, reference_image_url, seed=image_seed(session_id))
+    if is_test_mode():
+        image_url = "/api/test-assets/placeholder.jpg"
+    else:
+        image_url = generate_image(prompt, reference_image_url, seed=image_seed(session_id))
 
     # 3. Uložit výsledek do Supabase
     sb.table("sessions").update({

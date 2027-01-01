@@ -16,8 +16,10 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from image_generator import generate_image_with_request, image_seed, submit_image_request, resolve_image_request
+from image_generator import (generate_image_with_request, generate_test_image,
+                             image_seed, submit_image_request, resolve_image_request)
 from image_generator import IMAGE_TO_IMAGE_MODEL
+from test_mode import is_test_mode
 from visualization_brief import brief_prompt
 
 
@@ -145,6 +147,9 @@ def _provider_submission(prompt: str, source_url: str, seed: int) -> tuple[str, 
     # The text-mode URL adapter is intentionally not used here. The dedicated
     # adapter returns the provider's real request id; it never manufactures an
     # id from the output URL.
+    if is_test_mode() and generate_image is generate_image_with_request:
+        result = generate_test_image(prompt, source_url, seed)
+        return str(result["request_id"]), result["output"], False
     if generate_image is generate_image_with_request:
         request = submit_image_request(prompt, source_url, seed)
         request_id = getattr(request, "request_id", None)

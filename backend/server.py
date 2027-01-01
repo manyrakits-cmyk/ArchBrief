@@ -14,10 +14,12 @@ from datetime import datetime, timezone
 from dotenv import load_dotenv
 load_dotenv()  # načíst .env před importem modulů používajících env proměnné
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_file
 from flask_cors import CORS
 
 from flask import Response
+from test_mode import ensure_not_on_railway, is_test_mode, placeholder_path
+ensure_not_on_railway()
 from agent import create_session, process_message, get_user_projects, get_session, rename_project, generate_and_save_image
 from archbrief_cli import AgentServiceError
 from floorplan import generate_floorplan_svg
@@ -139,6 +141,13 @@ def generate_image_endpoint():
         return jsonify({
             "error": "Vizualizaci se nepodařilo vygenerovat. Zkuste to prosím za chvíli znovu."
         }), 502
+
+
+@app.route("/api/test-assets/placeholder.jpg", methods=["GET"])
+def test_placeholder_endpoint():
+    if not is_test_mode():
+        return jsonify({"error": "Nenalezeno"}), 404
+    return send_file(placeholder_path(), mimetype="image/jpeg", max_age=0)
 
 
 @app.route("/api/floorplan-svg", methods=["POST"])
