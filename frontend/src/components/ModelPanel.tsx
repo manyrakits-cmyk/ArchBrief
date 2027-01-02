@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Image, RefreshCw, Trash2 } from 'lucide-react'
 import type { IntentModel } from '../App'
 import FloorplanPanel from './FloorplanPanel'
-import PropertyPhotosPanel, { type OperationIdentity, type PropertyPhoto } from './PropertyPhotosPanel'
+import PropertyPhotosPanel, { type OperationIdentity, type PhotoStore, type PropertyPhoto } from './PropertyPhotosPanel'
 import VisualizationBriefPanel from './VisualizationBriefPanel'
 import VisualizationComparison from './VisualizationComparison'
 
@@ -14,6 +14,7 @@ interface Props {
   photos?: PropertyPhoto[]; brief?: { id: string; revision: number; source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] } | null
   briefDraft?: { source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] } | null
   operationIdentity?: () => OperationIdentity
+  photoStore?: PhotoStore
   onPhotosChange?: (photos: PropertyPhoto[], operation: OperationIdentity) => void; onBriefConfirmed?: (brief: { id: string; revision: number; source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] }, operation?: OperationIdentity) => void
   briefHasUnconfirmedChanges?: boolean; onBriefEditStateChange?: (editing: boolean) => void; onBriefDraftChange?: (draft: { source_image_id: string; view_type: 'interior' | 'exterior'; change_requests: string; preserve_requirements: string[] }) => void; onBriefReverted?: () => void
   onStartVisualization?: () => void
@@ -35,7 +36,7 @@ function JsonNode({ value, depth = 0 }: { value: unknown; depth?: number }) {
   return <div className={`space-y-0.5 ${depth > 0 ? 'ml-3 pl-2 mt-0.5 code-divider border-l' : ''}`}>{entries.map(([key, val]) => <div key={key} className="flex flex-wrap gap-x-1.5 items-start"><span className="code-key font-semibold shrink-0">{key}</span><span className="code-muted shrink-0">:</span><div className="min-w-0"><JsonNode value={val} depth={depth + 1} /></div></div>)}</div>
 }
 
-export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imageError, isGenerating, onGenerate, floorplanSvg, api, projectId, headers, photos = [], brief = null, briefDraft = null, operationIdentity, onPhotosChange, onBriefConfirmed, briefHasUnconfirmedChanges = false, onBriefEditStateChange, onBriefDraftChange, onBriefReverted, onStartVisualization, visualizationRuns = [], selectedVisualizationRunId, onSelectVisualizationRun, onDeleteVisualization }: Props) {
+export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imageError, isGenerating, onGenerate, floorplanSvg, api, projectId, headers, photos = [], brief = null, briefDraft = null, operationIdentity, photoStore, onPhotosChange, onBriefConfirmed, briefHasUnconfirmedChanges = false, onBriefEditStateChange, onBriefDraftChange, onBriefReverted, onStartVisualization, visualizationRuns = [], selectedVisualizationRunId, onSelectVisualizationRun, onDeleteVisualization }: Props) {
   const [isUploading, setIsUploading] = useState(false)
   const [activeTab, setActiveTab] = useState<'model' | 'floorplan'>('model')
   const busy = isGenerating || isUploading
@@ -46,7 +47,7 @@ export default function ModelPanel({ model, generatedImageUrl, imagePrompt, imag
     <div className="px-4 flex items-center gap-2 shrink-0 border-b border-subtle" style={{ height: 44 }}><div className="w-1.5 h-1.5 rounded-full accent-surface" /><h2 className="text-sm font-semibold text-primary">Model záměru</h2></div>
     <div className="flex-1 overflow-y-auto p-4 space-y-3">
       {api && projectId && headers && onPhotosChange && onBriefConfirmed && <>
-        <PropertyPhotosPanel api={api} projectId={projectId} headers={headers} photos={photos} operationIdentity={operationIdentity ?? (() => ({ projectId, navigationId: 0 }))} onChange={onPhotosChange} />
+        <PropertyPhotosPanel api={api} projectId={projectId} headers={headers} photos={photos} operationIdentity={operationIdentity ?? (() => ({ projectId, navigationId: 0 }))} onChange={onPhotosChange} store={photoStore} />
         <VisualizationBriefPanel api={api} projectId={projectId} headers={headers} photos={photos} brief={brief} draft={briefDraft} operationIdentity={operationIdentity} onConfirmed={onBriefConfirmed} onEditStateChange={onBriefEditStateChange} onDraftChange={onBriefDraftChange} onReverted={onBriefReverted} />
       </>}
       <VisualizationComparison sourceUrl={photos.find(photo => photo.id === brief?.source_image_id)?.signed_url ?? null} resultUrl={selectedRun?.result_url ?? null} prompt={selectedRun?.prompt_snapshot ?? null} />

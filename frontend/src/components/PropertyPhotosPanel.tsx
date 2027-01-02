@@ -1,45 +1,76 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { ImagePlus, Trash2 } from 'lucide-react'
 
 export interface PropertyPhoto { id: string; view_type: 'interior' | 'exterior'; caption?: string; width?: number; height?: number; signed_url?: string | null }
 export interface OperationIdentity { projectId: string; navigationId: number; briefId?: string | null; revision?: number | null; draftVersion?: number; photoOperationId?: number; photoAction?: 'upload' | 'remove'; photoId?: string }
-interface Props { api: string; projectId: string; headers: () => Promise<Record<string, string>>; photos: PropertyPhoto[]; operationIdentity: () => OperationIdentity; onChange: (photos: PropertyPhoto[], operation: OperationIdentity) => void }
+interface Props { api: string; projectId: string; headers: () => Promise<Record<string, string>>; photos: PropertyPhoto[]; operationIdentity: () => OperationIdentity; onChange: (photos: PropertyPhoto[], operation: OperationIdentity) => void; store?: PhotoStore }
 
-export default function PropertyPhotosPanel({ api, projectId, headers, photos, operationIdentity, onChange }: Props) {
+// Drží běžící operaci a poslední chybu mimo panel, aby přežily jeho odpojení (např. přechod do Exportu).
+export function createPhotoStore() {
+  let state: { operation: OperationIdentity | null; error: { operation: OperationIdentity; message: string } | null } = { operation: null, error: null }
+  let lastOperationId = 0
+  const listeners = new Set<() => void>()
+  return {
+    get: () => state,
+    set: (next: typeof state) => { state = next; listeners.forEach(listener => listener()) },
+    nextId: () => ++lastOperationId,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+  }
+}
+export type PhotoStore = ReturnType<typeof createPhotoStore>
+
+function sameNavigation(a: OperationIdentity, b: OperationIdentity) {
+  return a.projectId === b.projectId && a.navigationId === b.navigationId
+}
+
+export default function PropertyPhotosPanel({ api, projectId, headers, photos, operationIdentity, onChange, store: sharedStore }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const [viewType, setViewType] = useState<'interior' | 'exterior'>('interior')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const photoOperationRef = useRef(0)
-  const navigationId = operationIdentity().navigationId
-  useEffect(() => { setBusy(false); setError(null) }, [projectId, navigationId])
+  const [ownStore] = useState(createPhotoStore)
+  const store = sharedStore ?? ownStore
+  const state = useSyncExternalStore(store.subscribe, store.get)
+  const identity = operationIdentity()
+  const busy = state.operation !== null && sameNavigation(state.operation, identity)
+  const error = state.error && sameNavigation(state.error.operation, identity) ? state.error.message : null
   function isCurrent(operation: OperationIdentity) {
-    const current = operationIdentity()
-    return current.projectId === operation.projectId && current.navigationId === operation.navigationId &&
-      operation.photoOperationId === photoOperationRef.current
+    return store.get().operation === operation && sameNavigation(operationIdentity(), operation)
   }
-  async function upload(file: File) {
-    const operation = { ...operationIdentity(), photoOperationId: ++photoOperationRef.current, photoAction: 'upload' as const }
+  // Zámek se bere synchronně: druhé kliknutí před překreslením už neprojde.
+  async function run(action: { photoAction: 'upload' | 'remove'; photoId?: string }, fallback: string, task: (operation: OperationIdentity) => Promise<void>) {
+    const current = operationIdentity()
+    const held = store.get().operation
+    if (held && sameNavigation(held, current)) return
+    const operation: OperationIdentity = { ...current, ...action, photoOperationId: store.nextId() }
+    store.set({ operation, error: null })
+    let failure: string | null = null
+    try { await task(operation) }
+    catch (e) { failure = e instanceof Error ? e.message : fallback }
+    finally {
+      // Uvolnit jen vlastní zámek; novější operaci po navigaci nechat být.
+      if (store.get().operation === operation) store.set({ operation: null, error: failure ? { operation, message: failure } : null })
+    }
+  }
+  function upload(file: File) {
     const operationPhotos = photos
-    setBusy(true); setError(null)
-    try {
+    return run({ photoAction: 'upload' }, 'Fotografii se nepodařilo nahrát.', async operation => {
       const h = await headers(); delete h['Content-Type']
+      if (!isCurrent(operation)) return
       const body = new FormData(); body.append('file', file); body.append('view_type', viewType)
       const response = await fetch(`${api}/api/projects/${projectId}/images`, { method: 'POST', headers: h, body })
       const data = await response.json() as PropertyPhoto & { error?: string }
       if (!response.ok) throw new Error(data.error ?? 'Fotografii se nepodařilo nahrát.')
       if (isCurrent(operation)) onChange([...operationPhotos, data], operation)
-    } catch (e) { if (isCurrent(operation)) setError(e instanceof Error ? e.message : 'Fotografii se nepodařilo nahrát.') } finally { if (isCurrent(operation)) setBusy(false) }
+    })
   }
-  async function remove(id: string) {
-    const operation = { ...operationIdentity(), photoOperationId: ++photoOperationRef.current, photoAction: 'remove' as const, photoId: id }
+  function remove(id: string) {
     const operationPhotos = photos
-    setBusy(true); setError(null)
-    try {
-      const response = await fetch(`${api}/api/projects/${projectId}/images/${id}`, { method: 'DELETE', headers: await headers() })
-      if (response.ok) onChange(operationPhotos.filter(photo => photo.id !== id), operation)
-      else if (isCurrent(operation)) setError('Fotografii se nepodařilo odstranit; zkuste to znovu.')
-    } catch (e) { if (isCurrent(operation)) setError(e instanceof Error ? e.message : 'Fotografii se nepodařilo odstranit.') } finally { if (isCurrent(operation)) setBusy(false) }
+    return run({ photoAction: 'remove', photoId: id }, 'Fotografii se nepodařilo odstranit.', async operation => {
+      const h = await headers()
+      if (!isCurrent(operation)) return
+      const response = await fetch(`${api}/api/projects/${projectId}/images/${id}`, { method: 'DELETE', headers: h })
+      if (!response.ok) throw new Error('Fotografii se nepodařilo odstranit; zkuste to znovu.')
+      if (isCurrent(operation)) onChange(operationPhotos.filter(photo => photo.id !== id), operation)
+    })
   }
   return <section className="surface rounded-xl p-3 border border-subtle" aria-labelledby="property-photos-heading">
     <h3 id="property-photos-heading" className="text-sm font-semibold text-primary">Fotografie nemovitosti</h3>
@@ -50,6 +81,6 @@ export default function PropertyPhotosPanel({ api, projectId, headers, photos, o
       <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) void upload(f); e.currentTarget.value = '' }} />
     </div>
     {error && <p role="alert" className="error-box rounded p-2 mt-2 text-xs">{error}</p>}
-    <ul className="mt-2 space-y-1">{photos.map(photo => <li key={photo.id} className="flex items-center justify-between text-xs text-secondary"><span>{photo.view_type === 'interior' ? 'Interiér' : 'Exteriér'} · {photo.width ?? '?'}×{photo.height ?? '?'}</span><button type="button" aria-label="Odstranit fotografii" onClick={() => void remove(photo.id)} className="text-faint hover:text-primary"><Trash2 size={14} /></button></li>)}</ul>
+    <ul className="mt-2 space-y-1">{photos.map(photo => <li key={photo.id} className="flex items-center justify-between text-xs text-secondary"><span>{photo.view_type === 'interior' ? 'Interiér' : 'Exteriér'} · {photo.width ?? '?'}×{photo.height ?? '?'}</span><button type="button" aria-label="Odstranit fotografii" disabled={busy} onClick={() => void remove(photo.id)} className="text-faint hover:text-primary disabled:opacity-50"><Trash2 size={14} /></button></li>)}</ul>
   </section>
 }

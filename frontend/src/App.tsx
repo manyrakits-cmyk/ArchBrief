@@ -8,7 +8,7 @@ import ModelPanel from './components/ModelPanel'
 import ExportPage from './components/ExportPage'
 import { LogOut, ChevronLeft, Download } from 'lucide-react'
 import { ThemeProvider, ThemeToggle } from './theme'
-import type { OperationIdentity, PropertyPhoto } from './components/PropertyPhotosPanel'
+import { createPhotoStore, type OperationIdentity, type PropertyPhoto } from './components/PropertyPhotosPanel'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 const LS_SESSION = 'archbrief_session_id'
@@ -76,6 +76,8 @@ function AppContent() {
   type VisualizationRun = { id: string; status: string; output_storage_key?: string; result_url?: string | null; prompt_snapshot?: string | null; error_code?: string | null }
   const [visualizationRuns, setVisualizationRuns] = useState<VisualizationRun[]>([])
   const [selectedVisualizationRunId, setSelectedVisualizationRunId] = useState<string | null>(null)
+  const [photoStore] = useState(createPhotoStore)
+  const photoVersionRef = useRef(0)
   const visualizationLoadRef = useRef(0)
   const projectLoadRef = useRef(0)
   const idempotencyKeyRef = useRef<string | null>(null)
@@ -276,6 +278,7 @@ function AppContent() {
   async function loadVisualizationData(pid: string, expected?: { briefId: string; revision: number }) {
     const requestId = ++visualizationLoadRef.current
     const projectRequestId = projectLoadRef.current
+    const photoVersion = photoVersionRef.current
     try {
       const headers = await authHeaders()
       const [images, briefs, runs] = await Promise.all([
@@ -284,7 +287,9 @@ function AppContent() {
         fetch(`${API}/api/projects/${pid}/visualizations`, { headers }).then(r => r.json()),
       ])
       if (requestId !== visualizationLoadRef.current || !isCurrentVisualizationContext(pid, projectRequestId, expected)) return
-      if (Array.isArray(images)) setPhotos(images as PropertyPhoto[])
+      // Seznam vyžádaný před nahráním nebo smazáním je zastaralý: nezapisovat, načíst znovu.
+      if (photoVersion !== photoVersionRef.current) void loadVisualizationData(pid, expected)
+      else if (Array.isArray(images)) setPhotos(images as PropertyPhoto[])
       const loadedBrief = Array.isArray(briefs) ? (briefs[0] ?? null) as { id?: string } | null : null
       if (Array.isArray(briefs)) setBrief(loadedBrief as typeof brief)
       if (Array.isArray(runs)) {
@@ -542,8 +547,10 @@ function AppContent() {
               api: API, projectId, headers: authHeaders, photos, brief, briefDraft,
               briefHasUnconfirmedChanges,
               operationIdentity,
+              photoStore,
               onPhotosChange: (next: PropertyPhoto[], operation) => {
                 if (!isCurrentChildOperation(operation)) return
+                photoVersionRef.current += 1
                 const uploaded = next[next.length - 1]
                 setPhotos(previous => operation.photoAction === 'upload' && uploaded
                   ? previous.some(photo => photo.id === uploaded.id) ? previous : [...previous, uploaded]
